@@ -3,6 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Users, Bed, Maximize2 } from 'lucide-react';
 import { ROOMS_DATA } from '../constants/hotelData';
 import { fetchLiveRooms } from '../services/publicHotelService';
+import {
+    formatCurrency,
+    getEffectiveRoomNightlyRate,
+    getStoredResidency
+} from '../utils/currency';
 
 /**
  * Rooms Component (Home Section)
@@ -15,11 +20,17 @@ import { fetchLiveRooms } from '../services/publicHotelService';
 export default function Rooms() {
     const navigate = useNavigate();
     const [roomsList, setRoomsList] = useState(ROOMS_DATA);
+    const [residency, setResidency] = useState(getStoredResidency);
 
     useEffect(() => {
         fetchLiveRooms().then((rooms) => {
             if (rooms?.length) setRoomsList(rooms);
         });
+        const handleResidencySync = (e) => {
+            setResidency(e?.detail || getStoredResidency());
+        };
+        window.addEventListener('residencyChange', handleResidencySync);
+        return () => window.removeEventListener('residencyChange', handleResidencySync);
     }, []);
 
     // Automatically slice the array to display only the first 3 rooms on the home page
@@ -133,10 +144,10 @@ export default function Rooms() {
                                     <div className="flex justify-between items-center pt-4 border-t border-gray-200/60">
 
                                         {/* Price Display */}
-                                        <div className="flex items-baseline gap-1.5">
+                                        <div className="flex items-baseline gap-1.5 flex-wrap">
                                             <span className="text-xs text-gray-500 font-light">From</span>
-                                            <span className="font-serif text-xl font-bold text-black mx-1">
-                                                {room.price}
+                                            <span className="font-serif text-xl font-bold text-black mx-0.5">
+                                                {formatCurrency(getEffectiveRoomNightlyRate(room, residency), residency)}
                                             </span>
                                             <span className="text-xs text-gray-500 font-light">/ night</span>
                                         </div>

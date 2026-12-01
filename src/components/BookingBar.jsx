@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calendar as CalendarIcon, Users, Globe, Sparkles, Tag, ArrowRight, Plus, Minus, Trash2 } from 'lucide-react';
+import { getStoredResidency, setStoredResidency, isResidentResidency } from '../utils/currency';
 
 const cloneRooms = (roomsToClone) =>
     roomsToClone.map((room) => ({
@@ -33,8 +34,25 @@ export default function BookingBar() {
     tomorrowObj.setDate(tomorrowObj.getDate() + 1);
     const tomorrowIso = formatIsoDate(tomorrowObj);
 
-    // Form state management with live default dates
-    const [residency, setResidency] = useState('Sri Lankan Resident (LKR)');
+    // Form state management with live default dates & synced residency preference
+    const [residency, setResidency] = useState(() =>
+        isResidentResidency(getStoredResidency())
+            ? 'Sri Lankan Resident (LKR)'
+            : 'Non-Resident (USD)'
+    );
+
+    useEffect(() => {
+        const handleResidencySync = (e) => {
+            const next = e?.detail || getStoredResidency();
+            setResidency(
+                isResidentResidency(next)
+                    ? 'Sri Lankan Resident (LKR)'
+                    : 'Non-Resident (USD)'
+            );
+        };
+        window.addEventListener('residencyChange', handleResidencySync);
+        return () => window.removeEventListener('residencyChange', handleResidencySync);
+    }, []);
     const [checkIn, setCheckIn] = useState(todayIso);
     const [checkOut, setCheckOut] = useState(tomorrowIso);
 
@@ -269,14 +287,22 @@ export default function BookingBar() {
                         <div className={`absolute ${popoverPlacement === 'above' ? 'bottom-full mb-2' : 'top-full mt-2'} left-1/2 -translate-x-1/2 w-[calc(100vw-2rem)] max-w-[280px] md:left-0 md:translate-x-0 md:w-full md:min-w-[220px] md:max-w-none bg-white p-2 rounded-xl shadow-2xl border border-gray-100 z-50 flex flex-col`}>
                             <button
                                 type="button"
-                                onClick={() => { setResidency('Non-Resident (USD)'); setIsResidencyOpen(false); }}
+                                onClick={() => {
+                                    setResidency('Non-Resident (USD)');
+                                    setStoredResidency('Non-Resident');
+                                    setIsResidencyOpen(false);
+                                }}
                                 className="text-left text-xs px-3 py-2.5 rounded-lg hover:bg-gray-100 font-medium transition cursor-pointer"
                             >
                                 Non-Resident (USD $)
                             </button>
                             <button
                                 type="button"
-                                onClick={() => { setResidency('Sri Lankan Resident (LKR)'); setIsResidencyOpen(false); }}
+                                onClick={() => {
+                                    setResidency('Sri Lankan Resident (LKR)');
+                                    setStoredResidency('Resident');
+                                    setIsResidencyOpen(false);
+                                }}
                                 className="text-left text-xs px-3 py-2.5 rounded-lg hover:bg-gray-100 font-medium transition border-t border-gray-50 cursor-pointer"
                             >
                                 Sri Lankan Resident (LKR Rs)

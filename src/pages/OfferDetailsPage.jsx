@@ -27,6 +27,11 @@ import { OFFERS_DATA as offers } from '../constants/hotelData';
 import { fetchLiveOffers } from '../services/publicHotelService';
 import { applyPageSEO } from '../utils/seo';
 import { parsePriceValue } from '../utils/offerPricing';
+import {
+    formatCurrency,
+    getStoredResidency,
+    setStoredResidency
+} from '../utils/currency';
 import BookingBar from '../components/BookingBar';
 import hotelLobbyImg from '../assets/hotelLobbyImg.webp';
 
@@ -44,9 +49,11 @@ const getFeatureIcon = (featureTitle) => {
 };
 
 // Other Offer Card Component optimized for Horizontal Scrolling and Accessibility
-function OtherOfferCard({ offer }) {
+function OtherOfferCard({ offer, residency = 'Non-Resident' }) {
     const displayImage = offer.image || (offer.images && offer.images[0]);
     const navigate = useNavigate();
+    const origUsd = parsePriceValue(offer.originalPrice);
+    const discUsd = parsePriceValue(offer.discountedPrice);
 
     return (
         <article
@@ -86,14 +93,14 @@ function OtherOfferCard({ offer }) {
                     <p className="mt-1 line-clamp-2 text-xs font-light leading-relaxed text-gray-300">{offer.description}</p>
 
                     {offer.originalPrice && offer.discountedPrice && (
-                        <div className="mt-3 flex items-baseline justify-between border-t border-white/10 pt-3">
+                        <div className="mt-3 flex items-baseline justify-between border-t border-white/10 pt-3 gap-2 flex-wrap">
                             <span className="text-xs font-light text-gray-400 line-through">
-                                {offer.originalPrice} / night
+                                {origUsd > 0 ? `${formatCurrency(origUsd, residency)} / night` : `${offer.originalPrice} / night`}
                             </span>
                             <div className="flex items-baseline gap-1">
                                 <span className="text-[10px] text-gray-300">From</span>
                                 <span className="text-base font-semibold text-[#C9A24B]">
-                                    {offer.discountedPrice}
+                                    {discUsd > 0 ? formatCurrency(discUsd, residency) : offer.discountedPrice}
                                 </span>
                                 <span className="text-[10px] font-light text-gray-300">/ night</span>
                                 <div className="ml-2 flex h-8 w-8 items-center justify-center rounded-full border border-[#C9A24B]/40 transition-all group-hover:border-[#C9A24B] group-hover:bg-[#C9A24B]">
@@ -114,12 +121,23 @@ export default function OfferDetailsPage() {
     const [offersList, setOffersList] = useState(offers);
     const otherOffersRef = useRef(null);
     const [otherOffersScroll, setOtherOffersScroll] = useState({ left: false, right: false });
+    const [residency, setResidency] = useState(getStoredResidency);
 
     useEffect(() => {
         fetchLiveOffers().then((liveOffers) => {
             if (liveOffers?.length) setOffersList(liveOffers);
         });
+        const handleResidencySync = (e) => {
+            setResidency(e?.detail || getStoredResidency());
+        };
+        window.addEventListener('residencyChange', handleResidencySync);
+        return () => window.removeEventListener('residencyChange', handleResidencySync);
     }, []);
+
+    const handleResidencyToggle = (nextResidency) => {
+        setResidency(nextResidency);
+        setStoredResidency(nextResidency);
+    };
 
     const offer = offersList.find((item) => String(item.id) === String(id));
     const otherOffers = offersList.filter((item) => String(item.id) !== String(id));
@@ -341,28 +359,67 @@ export default function OfferDetailsPage() {
                                 </p>
 
                                 {/* Redesigned Premium Pricing Box matching Golden Theme */}
-                                {offer.originalPrice && offer.discountedPrice && (
-                                    <div className="bg-gradient-to-r from-[#FAF8F5] to-white p-4 sm:p-5 rounded-2xl border border-[#C9A24B]/35 mb-6 shadow-md relative overflow-hidden">
-                                        <div className="flex items-center justify-between mb-2">
-                                            <span className="text-xs text-gray-400 font-light line-through">
-                                                {offer.originalPrice} / night
-                                            </span>
-                                            {offer.saveAmount && (
-                                                <span className="rounded-lg bg-[#C9A24B]/15 text-[#C9A24B] px-2.5 py-0.5 text-[10px] font-extrabold tracking-wider uppercase shadow-xs">
-                                                    {offer.saveAmount}
+                                {offer.originalPrice && offer.discountedPrice && (() => {
+                                    const origUsd = parsePriceValue(offer.originalPrice);
+                                    const discUsd = parsePriceValue(offer.discountedPrice);
+                                    const savingsUsd = origUsd > discUsd ? origUsd - discUsd : 0;
+                                    return (
+                                        <div className="bg-gradient-to-r from-[#FAF8F5] to-white p-4 sm:p-5 rounded-2xl border border-[#C9A24B]/35 mb-6 shadow-md relative overflow-hidden">
+                                            {/* Top Row: Residency / Currency Switcher */}
+                                            <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[#C9A24B]/20 flex-wrap">
+                                                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#063B32]/70">
+                                                    Guest Residency
                                                 </span>
-                                            )}
-                                        </div>
-                                        <div className="flex items-baseline justify-between pt-2 border-t border-[#C9A24B]/20">
-                                            <span className="text-xs text-[#063B32] font-bold tracking-wider uppercase">Special Rate</span>
-                                            <div className="flex items-baseline gap-1">
-                                                <span className="text-xs text-gray-600">From</span>
-                                                <span className="font-serif text-2xl sm:text-3xl font-bold text-[#061C2B]">{offer.discountedPrice}</span>
-                                                <span className="text-xs text-gray-600">/ night</span>
+                                                <div className="inline-flex items-center rounded-full border border-[#C9A24B]/40 bg-white p-0.5 shadow-xs" role="group" aria-label="Currency and Residency Selection">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleResidencyToggle('Non-Resident')}
+                                                        aria-pressed={residency === 'Non-Resident'}
+                                                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                                                            residency === 'Non-Resident' ? 'bg-[#063B32] text-[#C9A24B]' : 'text-[#063B32]/70 hover:text-[#063B32]'
+                                                        }`}
+                                                    >
+                                                        Non-Resident (USD)
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleResidencyToggle('Resident')}
+                                                        aria-pressed={residency === 'Resident'}
+                                                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                                                            residency === 'Resident' ? 'bg-[#063B32] text-[#C9A24B]' : 'text-[#063B32]/70 hover:text-[#063B32]'
+                                                        }`}
+                                                    >
+                                                        SL Resident (LKR)
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            {/* Middle Row: Original Price & Savings Badge */}
+                                            <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                                                <span className="text-xs text-gray-400 font-light line-through">
+                                                    {origUsd > 0 ? `${formatCurrency(origUsd, residency)} / night` : `${offer.originalPrice} / night`}
+                                                </span>
+                                                {(savingsUsd > 0 || offer.saveAmount) && (
+                                                    <span className="rounded-lg bg-[#C9A24B]/15 text-[#063B32] border border-[#C9A24B]/30 px-2.5 py-0.5 text-[10px] font-extrabold tracking-wider uppercase shadow-xs">
+                                                        {savingsUsd > 0 ? `Save ${formatCurrency(savingsUsd, residency)}/night` : offer.saveAmount}
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            {/* Bottom Row: Final Special Rate */}
+                                            <div className="flex items-baseline justify-between pt-2 border-t border-[#C9A24B]/20 flex-wrap gap-2">
+                                                <span className="text-xs text-[#063B32] font-bold tracking-wider uppercase">Special Rate</span>
+                                                <div className="flex items-baseline gap-1">
+                                                    <span className="text-xs text-gray-600">From</span>
+                                                    <span className="font-serif text-2xl sm:text-3xl font-bold text-[#061C2B]">
+                                                        {discUsd > 0 ? formatCurrency(discUsd, residency) : offer.discountedPrice}
+                                                    </span>
+                                                    <span className="text-xs text-gray-600">/ night</span>
+                                                </div>
                                             </div>
                                         </div>
-                                    </div>
-                                )}
+                                    );
+                                })()}
                             </div>
 
                             {/* Offer Highlights */}
@@ -434,7 +491,8 @@ export default function OfferDetailsPage() {
                                         navigate(`/availability?offerId=${offer.id}`, {
                                             state: {
                                                 selectedOffer: offer,
-                                                selectedRoomId: offer.room_id || null
+                                                selectedRoomId: offer.room_id || null,
+                                                residency
                                             }
                                         });
                                         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -549,7 +607,7 @@ export default function OfferDetailsPage() {
                         className="flex snap-x snap-mandatory gap-6 overflow-x-auto pb-2 scroll-smooth [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
                     >
                         {otherOffers.map((item) => (
-                            <OtherOfferCard key={item.id} offer={item} />
+                            <OtherOfferCard key={item.id} offer={item} residency={residency} />
                         ))}
                     </div>
                 </div>

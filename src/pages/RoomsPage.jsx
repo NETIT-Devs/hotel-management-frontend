@@ -1,8 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, SlidersHorizontal, Users, Bed, ArrowRight, LayoutGrid, List, ChevronDown, X, Waves, Wifi, Wind, DoorOpen, Utensils, Sparkles, Maximize2, Eye, Building2, Castle, BedDouble, Check, DollarSign, Filter } from 'lucide-react';
+import { Play, SlidersHorizontal, Users, Bed, ArrowRight, LayoutGrid, List, ChevronDown, X, Waves, Wifi, Wind, DoorOpen, Utensils, Sparkles, Maximize2, Eye, Building2, Castle, BedDouble, Check, Filter, Globe, MapPin } from 'lucide-react';
 import { ROOMS_DATA } from '../constants/hotelData';
 import { fetchLiveRooms } from '../services/publicHotelService';
+import { applyPageSEO } from '../utils/seo';
+import {
+    formatCurrency,
+    getEffectiveRoomNightlyRate,
+    getStoredResidency,
+    setStoredResidency
+} from '../utils/currency';
 import BookingBar from '../components/BookingBar';
 import RoomsBanner from '../components/RoomsBanner';
 import roomsPageHero from '../assets/roomsPageHero.webp';
@@ -33,24 +40,61 @@ const viewIcons = {
 export default function RoomsPage() {
     const navigate = useNavigate();
     const [roomsList, setRoomsList] = useState(ROOMS_DATA);
+    const [residency, setResidency] = useState(getStoredResidency);
+    const [maxPrice, setMaxPrice] = useState(1000);
 
     useEffect(() => {
+        applyPageSEO({
+            title: 'Luxury Rooms, Suites & Villas',
+            description:
+                'Explore ocean-view rooms, private pool villas, and family suites at Serenity Bay Hotel & Resort with Resident (LKR) and Non-Resident (USD) rates.',
+            path: '/rooms'
+        });
+
         fetchLiveRooms().then((liveRooms) => {
             if (liveRooms?.length) {
                 setRoomsList(liveRooms);
-                const prices = liveRooms.map((r) => Number(String(r.price).replace(/[^0-9.]/g, '')) || 0);
+                const activeRes = getStoredResidency();
+                const prices = liveRooms.map((r) => getEffectiveRoomNightlyRate(r, activeRes)).filter((p) => p > 0);
                 if (prices.length) {
                     setMaxPrice(Math.max(...prices));
                 }
             }
         });
+
+        const handleResidencySync = (e) => {
+            const nextRes = e?.detail || getStoredResidency();
+            setResidency(nextRes);
+        };
+        window.addEventListener('residencyChange', handleResidencySync);
+        return () => window.removeEventListener('residencyChange', handleResidencySync);
     }, []);
+
+    // Keep maxPrice aligned with the active residency's highest room rate whenever rooms or residency change
+    useEffect(() => {
+        const prices = roomsList.map((r) => getEffectiveRoomNightlyRate(r, residency)).filter((p) => p > 0);
+        if (prices.length) {
+            setMaxPrice(Math.max(...prices));
+        }
+    }, [roomsList, residency]);
+
+    const handleResidencyToggle = (nextResidency) => {
+        setResidency(nextResidency);
+        setStoredResidency(nextResidency);
+        const nextPrices = roomsList.map((r) => getEffectiveRoomNightlyRate(r, nextResidency)).filter((p) => p > 0);
+        if (nextPrices.length) {
+            setMaxPrice(Math.max(...nextPrices));
+        }
+    };
 
     const roomCategories = useMemo(() => [...new Set(roomsList.map((r) => r.category).filter(Boolean))], [roomsList]);
     const roomViews = useMemo(() => [...new Set(roomsList.map((r) => r.view).filter(Boolean))], [roomsList]);
     const bedTypes = useMemo(() => [...new Set(roomsList.map((r) => r.bed).filter(Boolean))], [roomsList]);
     const roomAmenities = useMemo(() => [...new Set(roomsList.flatMap((r) => r.amenities || []))], [roomsList]);
-    const roomPrices = useMemo(() => roomsList.map((r) => Number(String(r.price).replace(/[^0-9.]/g, '')) || 0), [roomsList]);
+    const roomPrices = useMemo(
+        () => roomsList.map((r) => getEffectiveRoomNightlyRate(r, residency)).filter((p) => p > 0),
+        [roomsList, residency]
+    );
     const minRoomPrice = useMemo(() => (roomPrices.length ? Math.min(...roomPrices) : 0), [roomPrices]);
     const maxRoomPrice = useMemo(() => (roomPrices.length ? Math.max(...roomPrices) : 1000), [roomPrices]);
 
@@ -59,7 +103,6 @@ export default function RoomsPage() {
     const [selectedViews, setSelectedViews] = useState([]);
     const [selectedBeds, setSelectedBeds] = useState([]);
     const [selectedAmenities, setSelectedAmenities] = useState([]);
-    const [maxPrice, setMaxPrice] = useState(1000);
     const [sortBy, setSortBy] = useState('Popular');
     const [viewMode, setViewMode] = useState('grid');
     const [isSortOpen, setIsSortOpen] = useState(false);
@@ -100,14 +143,14 @@ export default function RoomsPage() {
         const matchesBed = selectedBeds.length === 0 || selectedBeds.includes(room.bed);
         const matchesAmenity = selectedAmenities.length === 0
             || selectedAmenities.every(amenity => room.amenities?.includes(amenity));
-        const price = Number(room.price.replace(/[^0-9.]/g, ''));
+        const price = getEffectiveRoomNightlyRate(room, residency);
         return matchesCategory && matchesView && matchesBed && matchesAmenity && price >= minRoomPrice && price <= maxPrice;
     });
 
     // Sorting logic for filtered room listings
     const sortedRooms = [...filteredRooms].sort((a, b) => {
-        const priceA = Number(a.price.replace(/[^0-9.]/g, ''));
-        const priceB = Number(b.price.replace(/[^0-9.]/g, ''));
+        const priceA = getEffectiveRoomNightlyRate(a, residency);
+        const priceB = getEffectiveRoomNightlyRate(b, residency);
         if (sortBy === 'Price: Low to High') return priceA - priceB;
         if (sortBy === 'Price: High to Low') return priceB - priceA;
         return 0;
@@ -319,19 +362,24 @@ export default function RoomsPage() {
                     <div className="mb-6">
                         <div className="mb-3 flex items-center justify-between">
                             <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">Price Range</h4>
-                            <span className="flex items-center text-xs font-medium text-[#C9A24B]"><DollarSign className="h-3 w-3" />{maxPrice}</span>
+                            <span className="flex items-center text-xs font-medium text-[#C9A24B]">
+                                {formatCurrency(maxPrice, residency)}
+                            </span>
                         </div>
                         <input
                             type="range"
                             min={minRoomPrice}
                             max={maxRoomPrice}
-                            step="20"
-                            value={maxPrice}
+                            step="1"
+                            value={Math.min(maxPrice, maxRoomPrice)}
                             onChange={(event) => setMaxPrice(Number(event.target.value))}
                             className="h-1 w-full accent-[#C9A24B]"
                             aria-label="Maximum price per night"
                         />
-                        <div className="mt-1 flex justify-between text-[10px] text-gray-400"><span>${minRoomPrice}</span><span>${maxRoomPrice}+</span></div>
+                        <div className="mt-1 flex justify-between text-[10px] text-gray-400">
+                            <span>{formatCurrency(minRoomPrice, residency)}</span>
+                            <span>{formatCurrency(maxRoomPrice, residency)}+</span>
+                        </div>
                     </div>
 
                     <button
@@ -373,6 +421,42 @@ export default function RoomsPage() {
                         </div>
 
                         <div className="flex w-full flex-wrap items-center gap-3 lg:w-auto lg:justify-end">
+                            {/* Residency / Currency Toggle (Matches OffersPage Luxury Pill Style) */}
+                            <div
+                                className="inline-flex items-center rounded-full border border-[#C9A24B]/40 bg-[#FAF8F5] p-1 shadow-sm"
+                                role="group"
+                                aria-label="Currency and Residency Selection"
+                            >
+                                <button
+                                    type="button"
+                                    onClick={() => handleResidencyToggle('Non-Resident')}
+                                    aria-pressed={residency === 'Non-Resident'}
+                                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer inline-flex items-center gap-1.5 ${
+                                        residency === 'Non-Resident'
+                                            ? 'bg-[#063B32] text-[#C9A24B] shadow-sm font-bold'
+                                            : 'text-[#063B32]/75 hover:text-[#063B32] hover:bg-[#C9A24B]/10'
+                                    }`}
+                                >
+                                    <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                    <span>Non-Resident</span>
+                                    <span className="text-[10px] opacity-80">(USD)</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleResidencyToggle('Resident')}
+                                    aria-pressed={residency === 'Resident'}
+                                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer inline-flex items-center gap-1.5 ${
+                                        residency === 'Resident'
+                                            ? 'bg-[#063B32] text-[#C9A24B] shadow-sm font-bold'
+                                            : 'text-[#063B32]/75 hover:text-[#063B32] hover:bg-[#C9A24B]/10'
+                                    }`}
+                                >
+                                    <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                    <span>SL Resident</span>
+                                    <span className="text-[10px] opacity-80">(LKR)</span>
+                                </button>
+                            </div>
+
                             {/* Sort Dropdown Selector */}
                             <div className="relative">
                                 <button
@@ -533,21 +617,23 @@ export default function RoomsPage() {
                                     </div>
 
                                     {/* Pricing and Booking Action Footer */}
-                                    <div className="px-6 py-5 border-t border-[#C5A253]/20 flex justify-between items-center bg-[#FAF8F5]">
-                                        <div className="flex items-baseline gap-1.5">
+                                    <div className="px-6 py-5 border-t border-[#C5A253]/20 flex justify-between items-center gap-3 bg-[#FAF8F5]">
+                                        <div className="flex items-baseline gap-1.5 flex-wrap">
                                             <span className="text-xs text-gray-600 font-medium">From</span>
-                                            <span className="font-serif text-2xl font-bold text-[#061C2B]">{room.price}</span>
+                                            <span className="font-serif text-xl sm:text-2xl font-bold text-[#061C2B]">
+                                                {formatCurrency(getEffectiveRoomNightlyRate(room, residency), residency)}
+                                            </span>
                                             <span className="text-xs text-gray-600 font-medium">/ night</span>
                                         </div>
 
-                                        {/* Navigate to availability check with selected room */}
+                                        {/* Navigate to availability check with selected room & residency */}
                                         <button
                                             type="button"
                                             onClick={() => {
-                                                navigate('/availability', { state: { selectedRoomId: room.id, selectedRoom: room } });
+                                                navigate('/availability', { state: { selectedRoomId: room.id, selectedRoom: room, residency } });
                                                 window.scrollTo({ top: 0, behavior: 'smooth' });
                                             }}
-                                            className="bg-gradient-to-r from-[#C5A253] to-[#b49147] text-[#061C2B] px-5 py-3 rounded-xl text-xs font-bold tracking-wider hover:opacity-95 transition-all shadow-md flex items-center gap-2 cursor-pointer"
+                                            className="bg-gradient-to-r from-[#C5A253] to-[#b49147] text-[#061C2B] px-5 py-3 rounded-xl text-xs font-bold tracking-wider hover:opacity-95 transition-all shadow-md flex items-center gap-2 cursor-pointer shrink-0"
                                         >
                                             <span>Book Now</span> <ArrowRight className="w-3.5 h-3.5 text-[#061C2B]" />
                                         </button>

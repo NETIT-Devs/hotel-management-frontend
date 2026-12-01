@@ -12,10 +12,12 @@ import {
     Compass,
     Train,
     Sparkles,
+    ShieldCheck,
 } from 'lucide-react';
 import { FaWhatsapp } from 'react-icons/fa6';
-import contactPageHero from '../assets/contactPageHero.webp'; // Swap this import if you want a different hero image
-
+import { applyPageSEO } from '../utils/seo';
+import RoomsBanner from '../components/RoomsBanner';
+import contactPageHero from '../assets/contactPageHero.webp';
 // Configurable WhatsApp concierge number (digits only, international format without '+')
 const WHATSAPP_NUMBER = import.meta.env.VITE_HOTEL_WHATSAPP || '94771234567';
 
@@ -59,19 +61,31 @@ export default function ContactPage() {
     const [submittedPayload, setSubmittedPayload] = useState(null);
     const [copied, setCopied] = useState(false);
 
-    // SEO metadata setup and smooth scroll to top on mount
+    // Dynamic SEO metadata + Schema.org ContactPage JSON-LD and scroll to top on mount
     useEffect(() => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        document.title = 'Contact & Concierge | Serenity Bay Hotel & Resort';
 
-        let metaDescription = document.querySelector("meta[name='description']");
-        if (!metaDescription) {
-            metaDescription = document.createElement('meta');
-            metaDescription.name = 'description';
-            document.head.appendChild(metaDescription);
-        }
-        metaDescription.content =
-            'Reach Serenity Bay Hotel & Resort in Mirissa, Sri Lanka. Contact our 24/7 Reservations Desk, WhatsApp Concierge, or plan your airport transfer and private events.';
+        return applyPageSEO({
+            title: 'Contact & Concierge | Serenity Bay Hotel & Resort',
+            description:
+                'Reach Serenity Bay Hotel & Resort in Mirissa, Sri Lanka. Contact our 24/7 Reservations Desk, WhatsApp Concierge, or plan your airport transfer and private events.',
+            canonicalPath: '/contact',
+            jsonLd: {
+                '@context': 'https://schema.org',
+                '@type': 'Hotel',
+                name: 'Serenity Bay Hotel & Resort',
+                telephone: '+94 11 234 5678',
+                email: 'concierge@serenitybay.com',
+                address: {
+                    '@type': 'PostalAddress',
+                    streetAddress: 'Beach Road',
+                    addressLocality: 'Mirissa',
+                    postalCode: '81740',
+                    addressCountry: 'LK',
+                },
+                url: typeof window !== 'undefined' ? `${window.location.origin}/contact` : undefined,
+            },
+        });
     }, []);
 
     // Pre-fill guest details automatically if the user is already signed in
@@ -217,9 +231,13 @@ export default function ContactPage() {
                     <h1 className="font-serif text-3xl sm:text-4xl md:text-5xl lg:text-6xl text-white font-normal mb-3 md:mb-4">
                         Concierge &amp; <span className="italic text-[#C9A24B]">Inquiries</span>
                     </h1>
-                    <p className="text-gray-200 text-xs sm:text-sm md:text-base font-light max-w-xl leading-relaxed">
+                    <p className="text-gray-200 text-xs sm:text-sm md:text-base font-light max-w-xl leading-relaxed mb-5">
                         Allow our dedicated team in Mirissa to curate your stay, private events, and seamless coastal arrivals.
                     </p>
+                    <div className="inline-flex items-center gap-2 bg-white/10 backdrop-blur-md border border-[#C9A24B]/40 text-white px-4 py-2 rounded-full text-xs">
+                        <ShieldCheck className="w-4 h-4 text-[#C9A24B]" aria-hidden="true" />
+                        <span>24/7 Reservations &amp; Personal Concierge</span>
+                    </div>
                 </div>
             </header>
 
@@ -373,7 +391,7 @@ export default function ContactPage() {
 
                     {/* Right Column: Smart WhatsApp Inquiry Form */}
                     <div className="lg:col-span-7">
-                        <div className="bg-white rounded-3xl p-6 sm:p-10 shadow-xl border border-[#061C2B]/10">
+                        <div className="bg-white rounded-3xl p-6 sm:p-10 shadow-xl border border-[#C9A24B]/25">
                             <div className="mb-8 pb-5 border-b border-gray-100">
                                 <span className="text-[11px] uppercase tracking-[0.25em] text-[#b8972e] font-semibold">
                                     Instant Concierge Form
@@ -724,15 +742,15 @@ export default function ContactPage() {
                             href="https://maps.google.com/?q=Beach+Road,+Mirissa,+Sri+Lanka"
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2 self-start md:self-auto bg-[#b8972e] hover:bg-[#a68525] text-black text-xs uppercase tracking-widest font-semibold px-5 py-3 rounded-xl transition shadow-sm"
+                            className="inline-flex items-center gap-2 self-start md:self-auto bg-gradient-to-r from-[#C9A24B] to-[#b49147] hover:opacity-95 text-[#061C2B] text-xs uppercase tracking-widest font-extrabold px-5 py-3 rounded-xl transition shadow-md"
                         >
                             <span>Open in Google Maps</span>
-                            <ExternalLink className="w-3.5 h-3.5" />
+                            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                         </a>
                     </div>
 
                     {/* Responsive Google Maps Embed */}
-                    <div className="w-full h-[320px] sm:h-[420px] rounded-3xl overflow-hidden shadow-lg border border-[#061C2B]/15 bg-white">
+                    <div className="w-full h-[320px] sm:h-[420px] rounded-3xl overflow-hidden shadow-lg border border-[#C9A24B]/30 bg-white">
                         <iframe
                             title="Serenity Bay Hotel & Resort Location Map - Mirissa, Sri Lanka"
                             src="https://www.google.com/maps?q=Beach%20Road,%20Mirissa,%20Sri%20Lanka&output=embed"
@@ -789,6 +807,9 @@ export default function ContactPage() {
                     </div>
                 </div>
             </section>
+
+            {/* 4. Serenity Experience Rooms Banner */}
+            <RoomsBanner />
 
             <style>{`
                 @keyframes fadeInUp {

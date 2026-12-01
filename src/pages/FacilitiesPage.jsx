@@ -21,7 +21,7 @@ import RoomsBanner from '../components/RoomsBanner';
 import FacilityBookingModal from '../components/FacilityBookingModal';
 import { fetchPublicFacilities } from '../services/facilityService';
 import { applyPageSEO } from '../utils/seo';
-import experienceBg from '../assets/experience-bg.webp';
+import facilitiesPageHero from '../assets/facilitiesPageHero.webp';
 
 // Graceful fallback catalog used only if the backend API is temporarily unreachable
 const FALLBACK_FACILITIES = [
@@ -271,7 +271,7 @@ export default function FacilitiesPage() {
             <header
                 className="relative h-[450px] md:h-[600px] bg-cover bg-center flex flex-col justify-center px-6 pt-20 md:px-12 md:pt-28"
                 style={{
-                    backgroundImage: `linear-gradient(to right, rgba(6, 59, 50, 0.85) 0%, rgba(6, 59, 50, 0.45) 40%, rgba(6, 59, 50, 0.1) 70%, rgba(6, 59, 50, 0) 90%), url(${experienceBg})`,
+                    backgroundImage: `linear-gradient(to right, rgba(6, 59, 50, 0.85) 0%, rgba(6, 59, 50, 0.45) 40%, rgba(6, 59, 50, 0.1) 70%, rgba(6, 59, 50, 0) 90%), url(${facilitiesPageHero})`,
                 }}
                 role="banner"
                 aria-label="Resort Facilities Header"
@@ -374,8 +374,8 @@ export default function FacilitiesPage() {
                                 onClick={() => setSelectedTab(match)}
                                 aria-pressed={active}
                                 className={`px-3 xl:px-4 py-2 rounded-full text-[11px] xl:text-xs font-semibold tracking-wide transition-all duration-300 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${active
-                                        ? 'bg-[#C9A24B] text-[#061C2B] shadow-md font-bold'
-                                        : 'text-[#063B32] hover:bg-[#C9A24B]/15 bg-transparent'
+                                    ? 'bg-[#C9A24B] text-[#061C2B] shadow-md font-bold'
+                                    : 'text-[#063B32] hover:bg-[#C9A24B]/15 bg-transparent'
                                     }`}
                             >
                                 <IconComp
@@ -441,8 +441,8 @@ export default function FacilitiesPage() {
 
                                             <span
                                                 className={`absolute top-4 right-4 px-3 py-1.5 rounded-full text-[10px] font-extrabold tracking-wider uppercase shadow-md ${isMaintenance
-                                                        ? 'bg-amber-500 text-white'
-                                                        : 'bg-[#C9A24B] text-[#061C2B]'
+                                                    ? 'bg-amber-500 text-white'
+                                                    : 'bg-[#C9A24B] text-[#061C2B]'
                                                     }`}
                                             >
                                                 {isMaintenance ? 'MAINTENANCE' : facility.badge || 'AVAILABLE DAILY'}
@@ -465,10 +465,10 @@ export default function FacilitiesPage() {
                                             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                                                 <span
                                                     className={`text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-1 rounded-md ${bookingType === 'COMPLIMENTARY'
-                                                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                                            : bookingType === 'INQUIRY'
-                                                                ? 'bg-[#063B32]/10 text-[#063B32] border border-[#063B32]/20'
-                                                                : 'bg-[#C9A24B]/15 text-[#8a6a1f] border border-[#C9A24B]/35'
+                                                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                                        : bookingType === 'INQUIRY'
+                                                            ? 'bg-[#063B32]/10 text-[#063B32] border border-[#063B32]/20'
+                                                            : 'bg-[#C9A24B]/15 text-[#8a6a1f] border border-[#C9A24B]/35'
                                                         }`}
                                                 >
                                                     {bookingType === 'COMPLIMENTARY'

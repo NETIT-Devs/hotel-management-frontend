@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
     Calendar,
@@ -16,7 +16,9 @@ import {
     Tag,
     X,
     ChevronDown,
-    ChevronUp
+    ChevronUp,
+    Info,
+    SlidersHorizontal
 } from 'lucide-react';
 import { ROOMS_DATA } from '../constants/hotelData';
 import { fetchLiveOffers } from '../services/publicHotelService';
@@ -32,6 +34,13 @@ import {
     evaluateChildPolicy
 } from '../utils/childPolicy';
 import { applyPageSEO } from '../utils/seo';
+import {
+    formatCurrency,
+    formatUsdEquivalent,
+    getStoredResidency,
+    setStoredResidency,
+    normalizeResidency
+} from '../utils/currency';
 import RoomsBanner from '../components/RoomsBanner';
 import availabilityPageHero from '../assets/availabilityPageHero.webp';
 
@@ -48,9 +57,10 @@ export default function AvailabilityPage() {
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
 
-    // Parse optional deep-link parameters (?offerId=...&promoCode=...)
+    // Parse optional deep-link parameters (?offerId=...&promoCode=...&package=...)
     const offerIdParam = searchParams.get('offerId');
     const promoCodeParam = searchParams.get('promoCode');
+    const packageParam = searchParams.get('package');
 
     // Format a Date object into YYYY-MM-DD for native date inputs
     const formatIso = (d) => {
@@ -85,6 +95,9 @@ export default function AvailabilityPage() {
     );
     const [roomsCount, setRoomsCount] = useState(Number(location.state?.totalRooms ?? location.state?.roomsCount) || 1);
     const [selectedType, setSelectedType] = useState('ALL');
+    const [selectedPackage, setSelectedPackage] = useState(
+        location.state?.experience || packageParam || 'All Rooms & Suites'
+    );
 
     // Promotional code validation state
     const [promoCode, setPromoCode] = useState(
@@ -94,13 +107,18 @@ export default function AvailabilityPage() {
     const [promoError, setPromoError] = useState('');
     const [promoLoading, setPromoLoading] = useState(false);
 
-    // Guest residency rate tier state (normalizes both BookingBar & direct route labels)
+    // Guest residency rate tier state (normalizes BookingBar, route state & stored preference)
     const [residency, setResidency] = useState(() => {
-        const incoming = String(location.state?.residency || '');
-        return incoming === 'Resident' || incoming.toLowerCase().includes('sri lankan')
-            ? 'Resident'
-            : 'Non-Resident';
+        if (location.state?.residency) {
+            return normalizeResidency(location.state.residency);
+        }
+        return getStoredResidency();
     });
+
+    // Persist residency selection across the entire guest booking journey
+    useEffect(() => {
+        setStoredResidency(residency);
+    }, [residency]);
 
     // Active special offer state (persists across direct URL visits & page reloads via ?offerId=)
     const [activeOffer, setActiveOffer] = useState(location.state?.selectedOffer || null);
@@ -119,6 +137,28 @@ export default function AvailabilityPage() {
     const [availabilityData, setAvailabilityData] = useState([]);
     const [loading, setLoading] = useState(true);
     const [lastChecked, setLastChecked] = useState('');
+
+    // UX enhancement states: sticky compact bar, sorting, stale-search indicator, & price breakdowns
+    const searchFormRef = useRef(null);
+    const [showStickyBar, setShowStickyBar] = useState(false);
+    const [sortBy, setSortBy] = useState('recommended');
+    const [hasPendingChanges, setHasPendingChanges] = useState(false);
+    const [expandedBreakdowns, setExpandedBreakdowns] = useState({});
+
+    // Format YYYY-MM-DD into a compact readable label (e.g. "30 Nov")
+    const formatShortDate = (iso) => {
+        if (!iso) return '';
+        const d = new Date(`${iso}T00:00:00`);
+        if (Number.isNaN(d.getTime())) return iso;
+        return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    };
+
+    const toggleBreakdown = (roomId) => {
+        setExpandedBreakdowns((prev) => ({
+            ...prev,
+            [roomId]: !prev[roomId],
+        }));
+    };
 
     // Calculate total length of stay in nights (minimum 1 night)
     const inTime = new Date(checkIn).getTime();
@@ -149,6 +189,7 @@ export default function AvailabilityPage() {
 
     const fetchLiveAvailability = async (customIn = checkIn, customOut = checkOut, customAdults = adults, customChild = children, customRooms = roomsCount) => {
         setLoading(true);
+        setHasPendingChanges(false);
         try {
             const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
             const totalGuests = Number(customAdults) + Number(customChild);
@@ -190,6 +231,7 @@ export default function AvailabilityPage() {
                         id: dbRoom.id,
                         title: dbRoom.room_name || staticMatch.title,
                         room_type: dbRoom.room_type || 'DELUXE',
+                        allowed_package: dbRoom.allowed_package || staticMatch.allowedPackage || 'All Rooms & Suites',
                         description: dbRoom.description || staticMatch.description,
                         price: `$${nightlyRate.toFixed(0)}`,
                         price_per_night: nightlyRate,
@@ -218,6 +260,7 @@ export default function AvailabilityPage() {
                         return {
                             ...r,
                             room_type: r.category?.toUpperCase().includes('SUITE') ? 'SUITE' : 'DELUXE',
+                            allowed_package: r.allowedPackage || 'All Rooms & Suites',
                             price_per_night: base,
                             resident_price_per_night: Math.round(base * 0.75),
                             capacity: 2,
@@ -239,6 +282,7 @@ export default function AvailabilityPage() {
                     return {
                         ...r,
                         room_type: 'DELUXE',
+                        allowed_package: r.allowedPackage || 'All Rooms & Suites',
                         price_per_night: base,
                         resident_price_per_night: Math.round(base * 0.75),
                         capacity: 2,
@@ -326,9 +370,18 @@ export default function AvailabilityPage() {
         };
     }, [offerIdParam]);
 
+    // Show compact sticky summary bar once user scrolls past the hero & search card
+    useEffect(() => {
+        const handleScroll = () => {
+            setShowStickyBar(window.scrollY > 560);
+        };
+        window.addEventListener('scroll', handleScroll, { passive: true });
+        return () => window.removeEventListener('scroll', handleScroll);
+    }, []);
+
     // Initial availability check & automatic promo validation on mount
     useEffect(() => {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo(0, 0);
         fetchLiveAvailability();
         const initialPromo = location.state?.promoCode || promoCodeParam;
         if (initialPromo) {
@@ -359,20 +412,63 @@ export default function AvailabilityPage() {
         fetchLiveAvailability(checkIn, checkOut, adults, children, roomsCount);
     };
 
+    const handleShiftDates = (daysOffset = 1) => {
+        const shiftIsoDate = (isoStr, offset) => {
+            const d = new Date(`${isoStr}T00:00:00Z`);
+            if (Number.isNaN(d.getTime())) return isoStr;
+            d.setUTCDate(d.getUTCDate() + offset);
+            return d.toISOString().split('T')[0];
+        };
+        const nextCheckIn = shiftIsoDate(checkIn, daysOffset);
+        const nextCheckOut = shiftIsoDate(checkOut, daysOffset);
+        setCheckIn(nextCheckIn);
+        setCheckOut(nextCheckOut);
+        fetchLiveAvailability(nextCheckIn, nextCheckOut, adults, children, roomsCount);
+    };
+
     // Determine whether the active offer is restricted to a single specific room category
     const isExclusiveRoomOffer = Boolean(activeOffer && activeOffer.room_id);
 
     const filteredRooms = availabilityData.filter((room) => {
-        if (selectedType === 'ALL' || isExclusiveRoomOffer) return true;
-        return String(room.room_type).toUpperCase() === selectedType;
+        if (isExclusiveRoomOffer) return true;
+        const typeMatch =
+            selectedType === 'ALL' ||
+            String(room.room_type).toUpperCase() === selectedType;
+        const packageMatch =
+            !selectedPackage ||
+            selectedPackage === 'All Rooms & Suites' ||
+            String(room.allowed_package || '').trim().toLowerCase() ===
+            selectedPackage.trim().toLowerCase();
+        return typeMatch && packageMatch;
     });
 
     const selectedRoomItem = selectedRoomId
         ? availabilityData.find((r) => Number(r.id) === selectedRoomId)
         : null;
-    const otherRooms = selectedRoomItem
+    const rawOtherRooms = selectedRoomItem
         ? filteredRooms.filter((r) => Number(r.id) !== selectedRoomId)
         : filteredRooms;
+
+    // Sort rooms based on user selection (Recommended / Price Low-to-High / Price High-to-Low)
+    const getEffectiveNightly = (room) =>
+        calculateOfferRoomPricing({
+            room,
+            offer: activeOffer,
+            isResident: residency === 'Resident',
+        }).finalNightlyRate;
+
+    const otherRooms = [...rawOtherRooms].sort((a, b) => {
+        // Always show available suites before sold-out or maintenance suites
+        if (Boolean(a.is_available) !== Boolean(b.is_available)) {
+            return a.is_available ? -1 : 1;
+        }
+        if (sortBy === 'price_asc') return getEffectiveNightly(a) - getEffectiveNightly(b);
+        if (sortBy === 'price_desc') return getEffectiveNightly(b) - getEffectiveNightly(a);
+        return 0;
+    });
+
+    const totalAvailableAcrossResort = availabilityData.filter((r) => r.is_available).length;
+    const isAllResortSoldOut = !loading && availabilityData.length > 0 && totalAvailableAcrossResort === 0;
 
     const offerEligibleRooms = activeOffer
         ? filteredRooms.filter((r) => isRoomEligibleForOffer(r, activeOffer))
@@ -394,11 +490,52 @@ export default function AvailabilityPage() {
 
     return (
         <main className="min-h-screen bg-[#F8F5F0] text-[#061C2B] overflow-x-hidden">
+            {/* ================= STICKY COMPACT SEARCH SUMMARY BAR (ON SCROLL) ================= */}
+            {showStickyBar && (
+                <div
+                    className="fixed top-[60px] md:top-[68px] left-0 right-0 z-40 bg-[#061C2B]/95 backdrop-blur-md text-white border-b border-[#C9A24B]/35 shadow-lg px-4 sm:px-6 py-2.5 transition-all"
+                    role="region"
+                    aria-label="Current Search Summary"
+                >
+                    <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-gray-200">
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                                <Calendar className="w-3.5 h-3.5 text-[#C9A24B]" />
+                                {formatShortDate(checkIn)} – {formatShortDate(checkOut)}
+                                <span className="text-[#C9A24B]">({nights} {nights === 1 ? 'Night' : 'Nights'})</span>
+                            </span>
+                            <span className="hidden sm:inline text-white/30">|</span>
+                            <span className="inline-flex items-center gap-1">
+                                <Users className="w-3.5 h-3.5 text-[#C9A24B]" />
+                                {adults} {adults === 1 ? 'Adult' : 'Adults'}
+                                {children > 0 ? `, ${children} ${children === 1 ? 'Child' : 'Children'}` : ''}
+                            </span>
+                            <span className="text-white/30">·</span>
+                            <span>{roomsCount} {roomsCount === 1 ? 'Room' : 'Rooms'}</span>
+                            <span className="hidden md:inline text-white/30">·</span>
+                            <span className="hidden md:inline text-[#C9A24B] font-semibold">
+                                {isResident ? 'Sri Lankan (NIC)' : 'Non-Resident'}
+                            </span>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={() => {
+                                searchFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            }}
+                            className="bg-gradient-to-r from-[#C9A24B] to-[#b49147] text-[#061C2B] px-3.5 py-1.5 rounded-lg text-[11px] font-extrabold uppercase tracking-wider hover:opacity-95 transition cursor-pointer shrink-0"
+                        >
+                            Modify Search
+                        </button>
+                    </div>
+                </div>
+            )}
+
             {/* ================= HERO BANNER ================= */}
             <header
-                className="relative h-[450px] md:h-[600px] bg-cover bg-center flex flex-col justify-center px-6 pt-20 md:px-12 md:pt-28"
+                className="relative h-[460px] md:h-[600px] bg-cover bg-center flex flex-col justify-center px-6 pt-20 pb-20 md:px-12 md:pt-28 md:pb-24"
                 style={{
-                    backgroundImage: `linear-gradient(to right, rgba(6, 59, 50, 0.85) 0%, rgba(6, 59, 50, 0.45) 40%, rgba(6, 59, 50, 0.1) 70%, rgba(6, 59, 50, 0) 90%), url(${availabilityPageHero})`
+                    backgroundImage: `linear-gradient(to right, rgba(6, 59, 50, 0.92) 0%, rgba(6, 59, 50, 0.65) 45%, rgba(6, 59, 50, 0.25) 80%, rgba(6, 59, 50, 0.12) 100%), url(${availabilityPageHero})`
                 }}
                 role="banner"
                 aria-label="Live Room Availability Header"
@@ -442,7 +579,8 @@ export default function AvailabilityPage() {
 
             {/* ================= LIVE AVAILABILITY SEARCH BAR ================= */}
             <section
-                className="max-w-7xl mx-auto px-4 sm:px-6 -mt-14 relative z-20 mb-8 md:mb-10"
+                ref={searchFormRef}
+                className="max-w-7xl mx-auto px-4 sm:px-6 -mt-14 relative z-20 mb-8 md:mb-10 scroll-mt-24"
                 aria-label="Room Availability Search Form"
             >
                 <form
@@ -505,7 +643,7 @@ export default function AvailabilityPage() {
                                         : 'text-gray-600 hover:text-[#061C2B]'
                                         }`}
                                 >
-                                    Non-Resident (Intl)
+                                    Non-Resident (USD)
                                 </button>
                                 <button
                                     type="button"
@@ -516,7 +654,7 @@ export default function AvailabilityPage() {
                                         : 'text-gray-600 hover:text-[#061C2B]'
                                         }`}
                                 >
-                                    Sri Lankan (NIC)
+                                    SL Resident (LKR)
                                 </button>
                             </div>
                         </div>
@@ -604,6 +742,7 @@ export default function AvailabilityPage() {
                                     onChange={(e) => {
                                         const nextIn = e.target.value;
                                         setCheckIn(nextIn);
+                                        setHasPendingChanges(true);
                                         if (checkOut <= nextIn) {
                                             const d = new Date(nextIn);
                                             d.setDate(d.getDate() + 1);
@@ -626,7 +765,10 @@ export default function AvailabilityPage() {
                                     type="date"
                                     min={checkIn || todayIso}
                                     value={checkOut}
-                                    onChange={(e) => setCheckOut(e.target.value)}
+                                    onChange={(e) => {
+                                        setCheckOut(e.target.value);
+                                        setHasPendingChanges(true);
+                                    }}
                                     className="w-full bg-[#FAF8F5] border border-gray-200 rounded-xl pl-10 pr-3 py-3 text-xs font-semibold text-[#061C2B] focus:outline-none focus:border-[#C9A24B]"
                                 />
                             </div>
@@ -639,7 +781,10 @@ export default function AvailabilityPage() {
                             </label>
                             <select
                                 value={roomsCount}
-                                onChange={(e) => setRoomsCount(Number(e.target.value))}
+                                onChange={(e) => {
+                                    setRoomsCount(Number(e.target.value));
+                                    setHasPendingChanges(true);
+                                }}
                                 className="w-full bg-[#FAF8F5] border border-gray-200 rounded-xl px-3.5 py-3 text-xs font-semibold text-[#061C2B] focus:outline-none focus:border-[#C9A24B]"
                             >
                                 {[1, 2, 3, 4, 5].map((n) => (
@@ -657,7 +802,10 @@ export default function AvailabilityPage() {
                             </label>
                             <select
                                 value={adults}
-                                onChange={(e) => setAdults(Number(e.target.value))}
+                                onChange={(e) => {
+                                    setAdults(Number(e.target.value));
+                                    setHasPendingChanges(true);
+                                }}
                                 className="w-full bg-[#FAF8F5] border border-gray-200 rounded-xl px-3.5 py-3 text-xs font-semibold text-[#061C2B] focus:outline-none focus:border-[#C9A24B]"
                             >
                                 {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
@@ -675,7 +823,10 @@ export default function AvailabilityPage() {
                             </label>
                             <select
                                 value={children}
-                                onChange={(e) => handleChildrenCountChange(e.target.value)}
+                                onChange={(e) => {
+                                    handleChildrenCountChange(e.target.value);
+                                    setHasPendingChanges(true);
+                                }}
                                 aria-label="Number of children aged 0 to 11"
                                 className="w-full bg-[#FAF8F5] border border-gray-200 rounded-xl px-3.5 py-3 text-xs font-semibold text-[#061C2B] focus:outline-none focus:border-[#C9A24B]"
                             >
@@ -810,7 +961,7 @@ export default function AvailabilityPage() {
                                     Promo &quot;{appliedPromo.code}&quot; applied —{' '}
                                     {appliedPromo.discount_type === 'PERCENTAGE'
                                         ? `${appliedPromo.discount_value}% OFF`
-                                        : `$${appliedPromo.discount_value} OFF`}{' '}
+                                        : `${formatCurrency(appliedPromo.discount_value, residency)} OFF`}{' '}
                                     ({appliedPromo.title})
                                 </span>
                             </div>
@@ -822,26 +973,92 @@ export default function AvailabilityPage() {
                             </div>
                         )}
 
-                        {/* Room Type Filter Pills (Hidden during single-room exclusive offers to keep UI focused) */}
+                        {/* Room Type Filter Pills & Sort Selector */}
                         {!isExclusiveRoomOffer && (
-                            <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Filter suites by room type">
-                                {['ALL', 'DELUXE', 'SUITE', 'FAMILY'].map((type) => (
-                                    <button
-                                        key={type}
-                                        type="button"
-                                        onClick={() => setSelectedType(type)}
-                                        aria-pressed={selectedType === type}
-                                        className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer ${selectedType === type
-                                            ? 'bg-[#063B32] text-[#C9A24B]'
-                                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                            }`}
+                            <div className="flex flex-wrap items-center gap-2.5">
+                                <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Filter suites by room type">
+                                    {['ALL', 'DELUXE', 'SUITE', 'FAMILY'].map((type) => (
+                                        <button
+                                            key={type}
+                                            type="button"
+                                            onClick={() => setSelectedType(type)}
+                                            aria-pressed={selectedType === type}
+                                            className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer ${selectedType === type
+                                                ? 'bg-[#063B32] text-[#C9A24B]'
+                                                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                                                }`}
+                                        >
+                                            {type === 'ALL' ? 'All Suites' : type}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                    <Sparkles className="w-3.5 h-3.5 text-[#C9A24B]" aria-hidden="true" />
+                                    <select
+                                        value={selectedPackage}
+                                        onChange={(e) => setSelectedPackage(e.target.value)}
+                                        aria-label="Filter by Experience Package"
+                                        className="bg-[#FAF8F5] border border-gray-200 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-[#061C2B] focus:outline-none focus:border-[#C9A24B]"
                                     >
-                                        {type === 'ALL' ? 'All Suites' : type}
-                                    </button>
-                                ))}
+                                        <option value="All Rooms & Suites">Package: All Rooms &amp; Suites</option>
+                                        <option value="Honeymoon & Romantic Getaway">Honeymoon &amp; Romantic Getaway</option>
+                                        <option value="Luxury Private Pool Villa">Luxury Private Pool Villa</option>
+                                        <option value="Wellness & Ayurveda Retreat">Wellness &amp; Ayurveda Retreat</option>
+                                    </select>
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#C9A24B]" aria-hidden="true" />
+                                    <select
+                                        value={sortBy}
+                                        onChange={(e) => setSortBy(e.target.value)}
+                                        aria-label="Sort available rooms"
+                                        className="bg-[#FAF8F5] border border-gray-200 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-[#061C2B] focus:outline-none focus:border-[#C9A24B]"
+                                    >
+                                        <option value="recommended">Sort: Recommended</option>
+                                        <option value="price_asc">Price: Low to High</option>
+                                        <option value="price_desc">Price: High to Low</option>
+                                    </select>
+                                </div>
                             </div>
                         )}
                     </div>
+
+                    {/* Stale Dates / Over-Allocation Helper Alerts */}
+                    {hasPendingChanges && (
+                        <div className="mt-3 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2">
+                            <span className="flex items-center gap-2">
+                                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                                Dates or occupancy updated — click &ldquo;Check Now&rdquo; to refresh live room inventory.
+                            </span>
+                            <button
+                                type="submit"
+                                className="bg-[#C9A24B] text-[#061C2B] px-3 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider hover:opacity-95 cursor-pointer"
+                            >
+                                Refresh Now
+                            </button>
+                        </div>
+                    )}
+
+                    {roomsCount > Math.max(1, adults) && (
+                        <div className="mt-3 px-4 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#C9A24B]/35 text-[#061C2B] text-[11px] font-medium flex flex-wrap items-center justify-between gap-2">
+                            <span className="flex items-center gap-2">
+                                <Info className="w-4 h-4 text-[#C9A24B] shrink-0" />
+                                You have selected <strong>{roomsCount} rooms</strong> for <strong>{adults} {adults === 1 ? 'adult' : 'adults'}</strong>. Would you like to adjust to 1 room?
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setRoomsCount(1);
+                                    fetchLiveAvailability(checkIn, checkOut, adults, children, 1);
+                                }}
+                                className="text-[#063B32] font-bold underline hover:text-[#C9A24B] cursor-pointer"
+                            >
+                                Set to 1 Room
+                            </button>
+                        </div>
+                    )}
                 </form>
             </section>
 
@@ -957,6 +1174,16 @@ export default function AvailabilityPage() {
                                     children > 0 ? baseCapacity + roomsCount : baseCapacity;
                                 const exceedsCapacity =
                                     adults > baseCapacity || nonInfantGuests > maxAllowedWithChildBedding;
+                                const perRoomCap = Number(room.capacity) || 2;
+                                const suggestedRooms = Math.min(
+                                    5,
+                                    Math.max(
+                                        roomsCount + 1,
+                                        Math.ceil(adults / perRoomCap),
+                                        Math.ceil(nonInfantGuests / (children > 0 ? perRoomCap + 1 : perRoomCap))
+                                    )
+                                );
+                                const isBreakdownOpen = Boolean(expandedBreakdowns[room.id]);
 
                                 // Show struck-through comparison rate when Offer or Resident discount lowers price
                                 const strikeRate = offerPricing.isOfferApplied
@@ -968,11 +1195,11 @@ export default function AvailabilityPage() {
                                 return (
                                     <article
                                         key={`${isHighlighted ? 'selected-' : ''}${room.id}`}
-                                        className={`bg-white rounded-3xl overflow-hidden shadow-md border transition-all duration-300 grid grid-cols-1 lg:grid-cols-12 ${isHighlighted
-                                            ? 'border-2 border-[#C9A24B] shadow-2xl ring-4 ring-[#C9A24B]/15'
+                                        className={`rounded-3xl overflow-hidden shadow-md border transition-all duration-300 grid grid-cols-1 lg:grid-cols-12 ${isHighlighted
+                                            ? 'bg-[#FCF9F2] border-2 border-[#C9A24B] shadow-2xl ring-4 ring-[#C9A24B]/15'
                                             : isAvailable
-                                                ? 'border-[#C9A24B]/35 hover:shadow-xl'
-                                                : 'border-gray-200 opacity-85'
+                                                ? 'bg-white border-[#C9A24B]/35 hover:shadow-xl'
+                                                : 'bg-white border-gray-200 opacity-85'
                                             }`}
                                     >
                                         {/* Room Image Column (4 Cols) */}
@@ -998,20 +1225,25 @@ export default function AvailabilityPage() {
                                                 </span>
                                             )}
 
-                                            {/* Live Inventory Status Pill */}
+                                            {/* Live Inventory Status Pill (Urgent badge only when <= 3 left) */}
                                             <span
-                                                className={`absolute bottom-4 left-4 px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-md flex items-center gap-1.5 ${!isAvailable
+                                                className={`absolute bottom-4 left-4 px-3.5 py-1.5 rounded-full text-xs font-bold shadow-md flex items-center gap-1.5 ${!isAvailable
                                                     ? 'bg-red-600 text-white'
                                                     : isLowStock
-                                                        ? 'bg-[#C9A24B] text-[#061C2B]'
-                                                        : 'bg-[#063B32] text-white'
+                                                        ? 'bg-[#C9A24B] text-[#061C2B] font-extrabold'
+                                                        : 'bg-[#061C2B]/80 backdrop-blur-sm text-white/95 font-medium'
                                                     }`}
                                             >
                                                 {isAvailable ? (
                                                     <>
-                                                        <CheckCircle2 className="w-3.5 h-3.5 text-[#C9A24B]" aria-hidden="true" />
+                                                        <CheckCircle2
+                                                            className={`w-3.5 h-3.5 ${isLowStock ? 'text-[#061C2B]' : 'text-[#C9A24B]'}`}
+                                                            aria-hidden="true"
+                                                        />
                                                         <span>
-                                                            {room.available_units} {room.available_units === 1 ? 'Room' : 'Rooms'} Available
+                                                            {isLowStock
+                                                                ? `Only ${room.available_units} ${room.available_units === 1 ? 'Room' : 'Rooms'} Left!`
+                                                                : `${room.available_units} Rooms Available`}
                                                         </span>
                                                     </>
                                                 ) : (
@@ -1057,11 +1289,23 @@ export default function AvailabilityPage() {
                                                 </div>
 
                                                 {exceedsCapacity && isAvailable && (
-                                                    <div className="mb-3 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold flex items-center gap-2">
-                                                        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                                                        <span>
-                                                            {roomsCount} {roomsCount === 1 ? 'room' : 'rooms'} holds up to {room.capacity * roomsCount} guests. Increase &quot;Rooms Needed&quot; above for {adults + children} guests.
+                                                    <div className="mb-3 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2">
+                                                        <span className="flex items-center gap-2">
+                                                            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+                                                            <span>
+                                                                {roomsCount} {roomsCount === 1 ? 'room' : 'rooms'} holds up to {perRoomCap * roomsCount} adults. Increase to {suggestedRooms} rooms for {adults + children} guests.
+                                                            </span>
                                                         </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setRoomsCount(suggestedRooms);
+                                                                fetchLiveAvailability(checkIn, checkOut, adults, children, suggestedRooms);
+                                                            }}
+                                                            className="bg-[#C9A24B] text-[#061C2B] px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider hover:opacity-95 cursor-pointer shrink-0"
+                                                        >
+                                                            Set to {suggestedRooms} Rooms
+                                                        </button>
                                                     </div>
                                                 )}
 
@@ -1112,18 +1356,18 @@ export default function AvailabilityPage() {
                                                 <div className="flex items-baseline gap-2 mt-1 flex-wrap">
                                                     {strikeRate && strikeRate > activeRate && (
                                                         <span className="text-sm text-gray-400 line-through">
-                                                            ${strikeRate}
+                                                            {formatCurrency(strikeRate, residency)}
                                                         </span>
                                                     )}
                                                     <span className="font-serif text-2xl font-bold text-[#061C2B]">
-                                                        ${activeRate}
+                                                        {formatCurrency(activeRate, residency)}
                                                     </span>
                                                     <span className="text-xs text-gray-500">/ night</span>
                                                 </div>
 
                                                 {offerPricing.isOfferApplied && (
                                                     <span className="inline-block mt-1.5 text-[10px] font-extrabold text-[#063B32] bg-[#C9A24B]/25 px-2.5 py-0.5 rounded-md">
-                                                        Save ${offerPricing.perNightSavings}/night ({offerPricing.discountLabel})
+                                                        Save {formatCurrency(offerPricing.perNightSavings, residency)}/night ({offerPricing.discountLabel})
                                                     </span>
                                                 )}
 
@@ -1131,24 +1375,29 @@ export default function AvailabilityPage() {
                                                     <span className="text-[10px] uppercase tracking-wider text-gray-400 block">
                                                         Estimated Stay Total ({nights} {nights === 1 ? 'Night' : 'Nights'} · {roomsCount} {roomsCount === 1 ? 'Room' : 'Rooms'})
                                                     </span>
-                                                    <div className="flex items-baseline gap-2 mt-0.5">
+                                                    <div className="flex items-baseline gap-2 mt-0.5 flex-wrap">
                                                         {totalOfferSavings > 0 && (
                                                             <span className="text-xs text-gray-400 line-through">
-                                                                ${preOfferStayTotal.toLocaleString()}
+                                                                {formatCurrency(preOfferStayTotal, residency)}
                                                             </span>
                                                         )}
                                                         <span className="font-serif text-2xl font-bold text-[#063B32]">
-                                                            ${totalStayPrice.toLocaleString()}
+                                                            {formatCurrency(totalStayPrice, residency)}
                                                         </span>
                                                     </div>
+                                                    {isResident && (
+                                                        <span className="text-[10px] text-gray-400 block mt-0.5">
+                                                            {formatUsdEquivalent(totalStayPrice)}
+                                                        </span>
+                                                    )}
                                                     {totalOfferSavings > 0 && (
                                                         <span className="text-[10px] font-bold text-emerald-700 block mt-0.5">
-                                                            Offer savings: -${totalOfferSavings.toLocaleString()}
+                                                            Offer savings: -{formatCurrency(totalOfferSavings, residency)}
                                                         </span>
                                                     )}
                                                     {childBedSupplement > 0 && (
                                                         <span className="text-[10px] font-bold text-[#063B32] block mt-0.5">
-                                                            Includes Extra Child Bed (+${childBedSupplement.toLocaleString()} · ${roomChildPolicy.ratePerExtraBedNight}/night)
+                                                            Includes Extra Child Bed (+{formatCurrency(childBedSupplement, residency)} · {formatCurrency(roomChildPolicy.ratePerExtraBedNight, residency)}/night)
                                                         </span>
                                                     )}
                                                     {children > 0 && childBedSupplement === 0 && (
@@ -1162,18 +1411,95 @@ export default function AvailabilityPage() {
                                                     )}
                                                     {roomPromoDiscount > 0 && (
                                                         <span className="text-[10px] font-bold text-[#C9A24B] block mt-0.5">
-                                                            Includes {appliedPromo.code} (-${roomPromoDiscount})
+                                                            Includes {appliedPromo.code} (-{formatCurrency(roomPromoDiscount, residency)})
                                                         </span>
                                                     )}
                                                     <span className="text-[10px] text-emerald-700 font-medium flex items-center gap-1 mt-1">
                                                         <ShieldCheck className="w-3 h-3 text-[#C9A24B]" aria-hidden="true" />
                                                         {isResident ? 'Valid Sri Lankan NIC required at check-in' : 'Free cancellation (24h)'}
                                                     </span>
+
+                                                    {/* Expandable Price Breakdown & Taxes Info */}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => toggleBreakdown(room.id)}
+                                                        aria-expanded={isBreakdownOpen}
+                                                        className="mt-2 pt-2 border-t border-gray-100 w-full flex items-center justify-between text-[10.5px] font-bold text-[#063B32] hover:text-[#C9A24B] transition cursor-pointer"
+                                                    >
+                                                        <span>View price breakdown &amp; taxes</span>
+                                                        {isBreakdownOpen ? (
+                                                            <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                                                        ) : (
+                                                            <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                                        )}
+                                                    </button>
+
+                                                    {isBreakdownOpen && (
+                                                        <div className="mt-2 pt-2 border-t border-dashed border-gray-200 space-y-1 text-[10.5px] text-gray-600">
+                                                            <div className="flex justify-between gap-2">
+                                                                <span>
+                                                                    {formatCurrency(activeRate, residency)} × {nights} {nights === 1 ? 'night' : 'nights'} × {roomsCount} {roomsCount === 1 ? 'room' : 'rooms'}
+                                                                </span>
+                                                                <span className="font-semibold text-[#061C2B] shrink-0">
+                                                                    {formatCurrency(activeRate * nights * roomsCount, residency)}
+                                                                </span>
+                                                            </div>
+                                                            {childBedSupplement > 0 && (
+                                                                <div className="flex justify-between gap-2">
+                                                                    <span>Child extra bed supplement</span>
+                                                                    <span className="font-semibold text-[#061C2B] shrink-0">
+                                                                        +{formatCurrency(childBedSupplement, residency)}
+                                                                    </span>
+                                                                </div>
+                                                            )}
+                                                            {roomPromoDiscount > 0 && (
+                                                                <div className="flex justify-between gap-2 text-emerald-700 font-semibold">
+                                                                    <span>Promo ({appliedPromo?.code})</span>
+                                                                    <span className="shrink-0">-{formatCurrency(roomPromoDiscount, residency)}</span>
+                                                                </div>
+                                                            )}
+                                                            <div className="flex justify-between text-gray-500 pt-1">
+                                                                <span>Taxes &amp; service fees (15%)</span>
+                                                                <span className="font-medium">Added at checkout</span>
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
 
                                             <div className="mt-5">
-                                                {isAvailable ? (
+                                                {!isAvailable ? (
+                                                    <button
+                                                        type="button"
+                                                        disabled
+                                                        className="w-full bg-gray-200 text-gray-500 py-3.5 px-5 rounded-xl text-xs font-bold uppercase tracking-wider cursor-not-allowed"
+                                                    >
+                                                        Unavailable for Dates
+                                                    </button>
+                                                ) : exceedsCapacity ? (
+                                                    <div className="space-y-2">
+                                                        <button
+                                                            type="button"
+                                                            disabled
+                                                            aria-disabled="true"
+                                                            title={`Requires at least ${suggestedRooms} rooms for ${adults + children} guests`}
+                                                            className="w-full bg-gray-200 text-gray-500 py-3.5 px-5 rounded-xl text-xs font-bold uppercase tracking-wider cursor-not-allowed flex items-center justify-center gap-2"
+                                                        >
+                                                            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+                                                            <span>Need {suggestedRooms} Rooms to Continue</span>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setRoomsCount(suggestedRooms);
+                                                                fetchLiveAvailability(checkIn, checkOut, adults, children, suggestedRooms);
+                                                            }}
+                                                            className="w-full bg-[#063B32] text-[#C9A24B] py-2 px-4 rounded-xl text-[11px] font-bold uppercase tracking-wider hover:opacity-95 transition cursor-pointer"
+                                                        >
+                                                            Quick Fix: Set to {suggestedRooms} Rooms
+                                                        </button>
+                                                    </div>
+                                                ) : (
                                                     <button
                                                         type="button"
                                                         onClick={() => {
@@ -1209,14 +1535,6 @@ export default function AvailabilityPage() {
                                                         </span>
                                                         <ArrowRight className="w-4 h-4" aria-hidden="true" />
                                                     </button>
-                                                ) : (
-                                                    <button
-                                                        type="button"
-                                                        disabled
-                                                        className="w-full bg-gray-200 text-gray-500 py-3.5 px-5 rounded-xl text-xs font-bold uppercase tracking-wider cursor-not-allowed"
-                                                    >
-                                                        Unavailable for Dates
-                                                    </button>
                                                 )}
                                             </div>
                                         </div>
@@ -1226,6 +1544,48 @@ export default function AvailabilityPage() {
 
                             return (
                                 <>
+                                    {/* Resort-Wide Sold Out Banner (Flexible Dates + Concierge Waitlist) */}
+                                    {isAllResortSoldOut && (
+                                        <div
+                                            role="status"
+                                            className="rounded-3xl bg-gradient-to-r from-[#063B32] via-[#084A3F] to-[#063B32] text-white border border-[#C9A24B]/50 p-6 sm:p-7 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+                                        >
+                                            <div className="flex items-start gap-4">
+                                                <div className="w-11 h-11 rounded-2xl bg-[#C9A24B]/20 border border-[#C9A24B]/40 flex items-center justify-center shrink-0 text-[#C9A24B]">
+                                                    <Calendar className="w-5 h-5" aria-hidden="true" />
+                                                </div>
+                                                <div>
+                                                    <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#C9A24B] block mb-1">
+                                                        High Demand Dates
+                                                    </span>
+                                                    <h3 className="font-serif text-xl sm:text-2xl font-normal text-white">
+                                                        All Suites Are Reserved for {checkIn} – {checkOut}
+                                                    </h3>
+                                                    <p className="text-xs sm:text-sm text-gray-200 font-light mt-1 max-w-2xl">
+                                                        We are currently at full capacity for your selected dates. Try shifting your stay by a day, or reach out to our concierge for priority waitlist assistance.
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-3 shrink-0">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleShiftDates(1)}
+                                                    className="bg-gradient-to-r from-[#C9A24B] to-[#B38E38] text-[#061C2B] px-5 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider hover:opacity-95 transition shadow-md inline-flex items-center gap-2 cursor-pointer"
+                                                >
+                                                    <span>Try Next Day (+1)</span>
+                                                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                                                </button>
+                                                <Link
+                                                    to="/contact"
+                                                    onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                                                    className="bg-white/10 hover:bg-white/20 text-white border border-white/25 px-5 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition inline-flex items-center gap-2"
+                                                >
+                                                    <span>Contact Concierge</span>
+                                                </Link>
+                                            </div>
+                                        </div>
+                                    )}
+
                                     {/* Highlighted / Offer-Eligible Primary Suite */}
                                     {selectedRoomItem && (
                                         <div className="space-y-3">
@@ -1309,6 +1669,28 @@ export default function AvailabilityPage() {
                                                 </h3>
                                             ) : null}
                                             {otherRooms.map((room) => renderRoomCard(room, false))}
+                                        </div>
+                                    )}
+
+                                    {/* Empty Filter State */}
+                                    {filteredRooms.length === 0 && (
+                                        <div className="bg-white rounded-3xl p-10 text-center border border-[#C9A24B]/30 shadow-sm space-y-3">
+                                            <p className="font-serif text-2xl text-[#061C2B]">
+                                                No Suites Match Your Selected Filter
+                                            </p>
+                                            <p className="text-xs sm:text-sm text-gray-500 max-w-md mx-auto">
+                                                Try resetting your room type or experience package filter to explore all available accommodations.
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedType('ALL');
+                                                    setSelectedPackage('All Rooms & Suites');
+                                                }}
+                                                className="bg-gradient-to-r from-[#C9A24B] to-[#b49147] text-[#061C2B] px-6 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider hover:opacity-95 transition shadow-md cursor-pointer"
+                                            >
+                                                Show All Suites
+                                            </button>
                                         </div>
                                     )}
                                 </>

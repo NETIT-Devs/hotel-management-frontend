@@ -14,6 +14,7 @@ import {
   Crown,
 } from 'lucide-react';
 import { createFacilityReservation } from '../services/facilityService';
+import { formatCurrency, getStoredResidency } from '../utils/currency';
 
 /**
  * FacilityBookingModal Component
@@ -247,7 +248,7 @@ export default function FacilityBookingModal({ facility, onClose }) {
                   <div className="pt-3 border-t border-[#C9A24B]/20 flex items-center justify-between text-xs">
                     <span className="text-gray-600 font-medium">Estimated Venue Charge (Pay at Venue)</span>
                     <span className="font-serif text-lg font-bold text-[#063B32]">
-                      ${Number(confirmedReservation.estimated_price).toFixed(2)}
+                      {formatCurrency(confirmedReservation.estimated_price, getStoredResidency(), { usdDecimals: 2 })}
                     </span>
                   </div>
                 )}
@@ -503,7 +504,7 @@ export default function FacilityBookingModal({ facility, onClose }) {
                       Estimated Total
                     </span>
                     <span className="font-serif text-lg font-bold text-[#063B32]">
-                      ${estimatedTotal.toFixed(0)}
+                      {formatCurrency(estimatedTotal, getStoredResidency())}
                     </span>
                   </div>
                 )}

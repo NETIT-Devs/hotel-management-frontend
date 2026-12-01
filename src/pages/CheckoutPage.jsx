@@ -14,6 +14,13 @@ import {
     normalizeChildAges,
     evaluateChildPolicy
 } from '../utils/childPolicy';
+import {
+    formatCurrency,
+    formatUsdEquivalent,
+    getStoredResidency,
+    setStoredResidency,
+    normalizeResidency
+} from '../utils/currency';
 
 /**
  * Amenity Icons Mapping Object for Dynamic Summary Display
@@ -79,9 +86,15 @@ export default function CheckoutPage() {
         )
     );
     const [roomsCount, setRoomsCount] = useState(location.state?.roomsCount || '1');
-    const [residency, setResidency] = useState(
-        location.state?.residency === 'Resident' ? 'Resident' : 'Non-Resident'
+    const [residency, setResidency] = useState(() =>
+        location.state?.residency
+            ? normalizeResidency(location.state.residency)
+            : getStoredResidency()
     );
+
+    useEffect(() => {
+        setStoredResidency(residency);
+    }, [residency]);
     const [guestIdNumber, setGuestIdNumber] = useState('');
 
     // Promo Code State
@@ -470,48 +483,65 @@ export default function CheckoutPage() {
 
                             <form onSubmit={handleContinueToPayment} className="space-y-8">
                                 <div>
-                                    <div className="flex items-center justify-between mb-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                                         <div className="flex items-center gap-2 text-sm font-semibold text-[#061C2B]">
                                             <Calendar className="w-4 h-4 text-[#C9A24B]" />
                                             <span>1. Stay Details</span>
                                         </div>
-                                        <span className="text-[10px] bg-[#063B32]/10 text-[#063B32] px-2.5 py-0.5 rounded-full font-medium">Verified Dates</span>
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="text-[10px] bg-[#063B32]/10 text-[#063B32] px-2.5 py-0.5 rounded-full font-medium">
+                                                Verified Dates
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    navigate('/availability', {
+                                                        state: {
+                                                            checkIn: checkInDate,
+                                                            checkOut: checkOutDate,
+                                                            totalAdults: Number(adults) || 2,
+                                                            totalChildren: Number(children) || 0,
+                                                            childAges,
+                                                            totalRooms: Number(roomsCount) || 1,
+                                                            residency,
+                                                            selectedRoomId: room.room_id || room.id,
+                                                            promoCode: appliedPromo?.code || promoInput || '',
+                                                        },
+                                                    });
+                                                }}
+                                                className="text-[11px] font-bold text-[#C9A24B] hover:text-[#063B32] underline transition cursor-pointer"
+                                            >
+                                                Change Stay
+                                            </button>
+                                        </div>
                                     </div>
 
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         <div>
                                             <label className="block text-xs font-medium text-gray-600 mb-1">Check-in Date</label>
                                             <div className="relative">
-                                                <Calendar className="absolute left-3 top-3 w-4 h-4 text-[#C9A24B]" />
+                                                <Calendar className="absolute left-3 top-3 w-4 h-4 text-gray-400" />
                                                 <input
                                                     type="date"
-                                                    min={todayIso}
                                                     value={checkInDate}
-                                                    onChange={(e) => {
-                                                        const val = e.target.value;
-                                                        setCheckInDate(val);
-                                                        if (checkOutDate <= val) {
-                                                            const d = new Date(val);
-                                                            d.setDate(d.getDate() + 1);
-                                                            setCheckOutDate(formatIsoDate(d));
-                                                        }
-                                                    }}
-                                                    aria-label="Check-in Date"
-                                                    className="w-full bg-white border border-[#e5dfd4] rounded-xl pl-10 pr-4 py-2 text-xs text-gray-700 focus:outline-none focus:border-[#C9A24B]"
+                                                    readOnly
+                                                    disabled
+                                                    aria-label="Check-in Date (Verified)"
+                                                    className="w-full bg-gray-100 border border-[#e5dfd4] rounded-xl pl-10 pr-4 py-2 text-xs text-gray-700 cursor-not-allowed select-none"
                                                 />
                                             </div>
                                         </div>
                                         <div>
                                             <label className="block text-xs font-medium text-gray-600 mb-1">Check-out Date</label>
                                             <div className="relative">
-                                                <Calendar className="absolute left-3 top-3 w-4 h-4 text-[#C9A24B]" />
+                                                <Calendar className="absolute left-3 top-3 w-4 h-4 text-gray-400" />
                                                 <input
                                                     type="date"
-                                                    min={checkInDate}
                                                     value={checkOutDate}
-                                                    onChange={(e) => setCheckOutDate(e.target.value)}
-                                                    aria-label="Check-out Date"
-                                                    className="w-full bg-white border border-[#e5dfd4] rounded-xl pl-10 pr-4 py-2 text-xs text-gray-700 focus:outline-none focus:border-[#C9A24B]"
+                                                    readOnly
+                                                    disabled
+                                                    aria-label="Check-out Date (Verified)"
+                                                    className="w-full bg-gray-100 border border-[#e5dfd4] rounded-xl pl-10 pr-4 py-2 text-xs text-gray-700 cursor-not-allowed select-none"
                                                 />
                                             </div>
                                         </div>
@@ -524,7 +554,7 @@ export default function CheckoutPage() {
                                                 <Users className="absolute left-3 top-3 w-4 h-4 text-gray-400" />
                                                 <input
                                                     type="text"
-                                                    value={`${adults} Adults`}
+                                                    value={`${adults} ${Number(adults) === 1 ? 'Adult' : 'Adults'}`}
                                                     readOnly
                                                     aria-label="Number of Adults"
                                                     className="w-full bg-gray-100 border border-[#e5dfd4] rounded-xl pl-10 pr-3 py-2.5 text-xs text-gray-700 cursor-not-allowed select-none"
@@ -537,7 +567,7 @@ export default function CheckoutPage() {
                                                 <Users className="absolute left-3 top-3 w-4 h-4 text-gray-400" />
                                                 <input
                                                     type="text"
-                                                    value={`${children} Children`}
+                                                    value={`${children} ${Number(children) === 1 ? 'Child' : 'Children'}`}
                                                     readOnly
                                                     aria-label="Number of Children"
                                                     className="w-full bg-gray-100 border border-[#e5dfd4] rounded-xl pl-10 pr-3 py-2.5 text-xs text-gray-700 cursor-not-allowed select-none"
@@ -550,7 +580,7 @@ export default function CheckoutPage() {
                                                 <Bed className="absolute left-3 top-3 w-4 h-4 text-gray-400" />
                                                 <input
                                                     type="text"
-                                                    value={`${roomsCount} Room`}
+                                                    value={`${roomsCount} ${Number(roomsCount) === 1 ? 'Room' : 'Rooms'}`}
                                                     readOnly
                                                     aria-label="Number of Rooms"
                                                     className="w-full bg-gray-100 border border-[#e5dfd4] rounded-xl pl-10 pr-3 py-2.5 text-xs text-gray-700 cursor-not-allowed select-none"
@@ -570,7 +600,7 @@ export default function CheckoutPage() {
                                                     0–2: Free Baby Cot · 3–5: Free Sharing ·{' '}
                                                     {childPolicy.ratePerExtraBedNight === 0
                                                         ? '6–11: Free Extra Bed (Family Suite)'
-                                                        : `6–11: +$${childPolicy.ratePerExtraBedNight}/night Extra Bed`}
+                                                        : `6–11: +${formatCurrency(childPolicy.ratePerExtraBedNight, residency)}/night Extra Bed`}
                                                 </span>
                                             </div>
                                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1108,10 +1138,10 @@ export default function CheckoutPage() {
                                 </div>
                                 <div className="text-right shrink-0">
                                     <span className="text-[11px] text-gray-300 line-through block">
-                                        ${regularNightlyRate.toFixed(0)}/night
+                                        {formatCurrency(regularNightlyRate, residency)}/night
                                     </span>
                                     <span className="font-serif text-base font-bold text-[#C9A24B]">
-                                        ${effectiveNightlyRate.toFixed(0)}/night
+                                        {formatCurrency(effectiveNightlyRate, residency)}/night
                                     </span>
                                 </div>
                             </div>
@@ -1123,27 +1153,31 @@ export default function CheckoutPage() {
                                 <>
                                     <div className="flex justify-between items-center text-gray-300">
                                         <span>
-                                            Regular Rate ({nights} {nights === 1 ? 'night' : 'nights'} × ${regularNightlyRate.toFixed(0)})
+                                            Regular Rate ({formatCurrency(regularNightlyRate, residency)} × {nights} {nights === 1 ? 'night' : 'nights'}{roomsQty > 1 ? ` × ${roomsQty} rooms` : ''})
                                         </span>
                                         <span className="line-through text-gray-400">
-                                            ${regularStayTotal.toFixed(2)}
+                                            {formatCurrency(regularStayTotal, residency, { usdDecimals: 2 })}
                                         </span>
                                     </div>
                                     <div className="flex justify-between items-center text-[#C9A24B] font-semibold">
                                         <span>
                                             Offer Discount ({room.discount || 'Special Offer'})
                                         </span>
-                                        <span>-${discount.toFixed(2)}</span>
+                                        <span>-{formatCurrency(discount, residency, { usdDecimals: 2 })}</span>
                                     </div>
                                     <div className="flex justify-between items-center text-white font-medium pt-1 border-t border-white/10">
-                                        <span>Discounted Room Subtotal</span>
-                                        <span>${roomRateTotal.toFixed(2)}</span>
+                                        <span>
+                                            Discounted Room Subtotal ({roomsQty} {roomsQty === 1 ? 'room' : 'rooms'})
+                                        </span>
+                                        <span>{formatCurrency(roomRateTotal, residency, { usdDecimals: 2 })}</span>
                                     </div>
                                 </>
                             ) : (
                                 <div className="flex justify-between">
-                                    <span>Room Rate ({nights} {nights === 1 ? 'night' : 'nights'})</span>
-                                    <span className="font-medium">${roomRateTotal.toFixed(2)}</span>
+                                    <span>
+                                        Room Rate ({formatCurrency(effectiveNightlyRate, residency)} × {nights} {nights === 1 ? 'night' : 'nights'}{roomsQty > 1 ? ` × ${roomsQty} rooms` : ''})
+                                    </span>
+                                    <span className="font-medium">{formatCurrency(roomRateTotal, residency, { usdDecimals: 2 })}</span>
                                 </div>
                             )}
 
@@ -1151,7 +1185,7 @@ export default function CheckoutPage() {
                                 <div className="flex justify-between items-center">
                                     <span>
                                         {childSupplement > 0
-                                            ? `Child Extra Bed (${childPolicy.olderChildCount} × $${childPolicy.ratePerExtraBedNight}/night)`
+                                            ? `Child Extra Bed (${childPolicy.olderChildCount} × ${formatCurrency(childPolicy.ratePerExtraBedNight, residency)}/night)`
                                             : childPolicy.olderChildCount > 0
                                                 ? 'Child Extra Bed (Kids Stay Free)'
                                                 : childPolicy.infantCount > 0
@@ -1159,20 +1193,20 @@ export default function CheckoutPage() {
                                                     : 'Child Sharing Bedding'}
                                     </span>
                                     <span className={childSupplement > 0 ? 'font-medium text-white' : 'font-semibold text-emerald-300'}>
-                                        {childSupplement > 0 ? `+$${childSupplement.toFixed(2)}` : 'Complimentary'}
+                                        {childSupplement > 0 ? `+${formatCurrency(childSupplement, residency, { usdDecimals: 2 })}` : 'Complimentary'}
                                     </span>
                                 </div>
                             )}
 
                             <div className="flex justify-between">
                                 <span>Taxes &amp; Fees (15%)</span>
-                                <span className="font-medium">${taxesAndFees.toFixed(2)}</span>
+                                <span className="font-medium">{formatCurrency(taxesAndFees, residency, { usdDecimals: 2 })}</span>
                             </div>
 
                             {promoDiscount > 0 && appliedPromo && (
                                 <div className="flex justify-between text-[#C9A24B] font-semibold">
                                     <span>Promo Code ({appliedPromo.code})</span>
-                                    <span>-${promoDiscount.toFixed(2)}</span>
+                                    <span>-{formatCurrency(promoDiscount, residency, { usdDecimals: 2 })}</span>
                                 </div>
                             )}
                         </div>
@@ -1181,14 +1215,21 @@ export default function CheckoutPage() {
                         <div className="mb-6">
                             <div className="flex justify-between items-baseline">
                                 <span className="text-sm font-medium text-white">Total Amount</span>
-                                <span className="font-serif text-3xl font-normal text-[#C9A24B]">
-                                    ${Number(totalAmount).toFixed(2)}
-                                </span>
+                                <div className="text-right">
+                                    <span className="font-serif text-3xl font-normal text-[#C9A24B] block">
+                                        {formatCurrency(totalAmount, residency, { usdDecimals: 2 })}
+                                    </span>
+                                    {residency === 'Resident' && (
+                                        <span className="text-[11px] text-gray-300 block mt-0.5">
+                                            {formatUsdEquivalent(totalAmount)}
+                                        </span>
+                                    )}
+                                </div>
                             </div>
                             {totalSavings > 0 && (
                                 <div className="mt-2 inline-flex items-center gap-1.5 bg-[#C9A24B]/15 border border-[#C9A24B]/40 text-[#C9A24B] px-3 py-1 rounded-full text-[11px] font-bold">
                                     <Sparkles className="w-3.5 h-3.5" />
-                                    <span>You save ${totalSavings.toFixed(2)} on this reservation!</span>
+                                    <span>You save {formatCurrency(totalSavings, residency, { usdDecimals: 2 })} on this reservation!</span>
                                 </div>
                             )}
                         </div>
@@ -1336,7 +1377,19 @@ export default function CheckoutPage() {
                             <div className="flex justify-between"><span className="text-gray-500">Check-in:</span> <span className="font-medium text-[#061C2B]">{checkInDate}</span></div>
                             <div className="flex justify-between"><span className="text-gray-500">Check-out:</span> <span className="font-medium text-[#061C2B]">{checkOutDate}</span></div>
                             <div className="flex justify-between"><span className="text-gray-500">Payment:</span> <span className="font-medium text-[#063B32]">{paymentMethod === 'hotel' ? 'Pay at Hotel (Due at property)' : 'Online Payment'}</span></div>
-                            <div className="flex justify-between items-baseline pt-2 border-t border-gray-100"><span className="text-gray-700 font-semibold">Total Due:</span> <span className="font-serif text-xl font-bold text-[#C9A24B]">${totalAmount}.00</span></div>
+                            <div className="flex justify-between items-baseline pt-2 border-t border-gray-100">
+                                <span className="text-gray-700 font-semibold">Total Due:</span>
+                                <div className="text-right">
+                                    <span className="font-serif text-xl font-bold text-[#C9A24B] block">
+                                        {formatCurrency(totalAmount, residency, { usdDecimals: 2 })}
+                                    </span>
+                                    {residency === 'Resident' && (
+                                        <span className="text-[10px] text-gray-400">
+                                            {formatUsdEquivalent(totalAmount)}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
                         </div>
 
                         <p className="text-[11px] text-gray-500 font-light mb-5">Thank you for choosing Serenity Bay Hotel &amp; Resort. Your booking request has been submitted to the management.</p>

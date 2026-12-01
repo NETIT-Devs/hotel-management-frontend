@@ -20,6 +20,7 @@ import {
   Sparkles,
   LogIn,
   Star,
+  Printer,
 } from 'lucide-react';
 import checkoutHeroImg from '../assets/checkoutPageHero.webp';
 import ReviewModal from '../components/ReviewModal';
@@ -29,6 +30,7 @@ import {
 } from '../services/facilityService';
 import { applyPageSEO } from '../utils/seo';
 import { evaluateChildPolicy } from '../utils/childPolicy';
+import { formatCurrency, formatUsdEquivalent, getStoredResidency } from '../utils/currency';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -49,6 +51,11 @@ const STATUS_META = {
     icon: CheckCircle2,
   },
   REJECTED: {
+    label: 'Cancelled',
+    badgeClass: 'bg-red-100 text-red-700 border-red-200',
+    icon: XCircle,
+  },
+  CANCELLED: {
     label: 'Cancelled',
     badgeClass: 'bg-red-100 text-red-700 border-red-200',
     icon: XCircle,
@@ -264,15 +271,18 @@ export default function MyBookingsPage() {
       setCancelTarget(null);
       await loadAccountData();
     } catch (err) {
-      alert(err.message);
+      setCancelTarget(null);
+      setError(err.message || 'Unable to cancel reservation.');
     } finally {
       setCancelling(false);
     }
   };
 
   const filteredBookings = bookings.filter((b) => {
+    const st = String(b.status || '').toUpperCase();
     if (statusFilter === 'ALL') return true;
-    return String(b.status).toUpperCase() === statusFilter;
+    if (statusFilter === 'REJECTED') return st === 'REJECTED' || st === 'CANCELLED';
+    return st === statusFilter;
   });
 
   const confirmedCount = bookings.filter((b) => b.status === 'APPROVED').length;
@@ -367,7 +377,7 @@ export default function MyBookingsPage() {
 
                 <Link
                   to="/availability"
-                  className="px-5 py-3 rounded-xl bg-gradient-to-r from-[#C9A24B] to-[#b49147] text-[#061C2B] text-xs font-extrabold uppercase tracking-wider hover:opacity-95 transition shadow-md flex items-center gap-1.5"
+                  className="px-5 py-3 rounded-xl bg-gradient-to-r from-[#C9A24B] to-[#b49147] text-[#061C2B] text-xs font-bold hover:opacity-95 transition shadow-md flex items-center gap-1.5"
                 >
                   <span>New Booking</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -461,6 +471,7 @@ export default function MyBookingsPage() {
                   { key: 'ALL', label: 'All' },
                   { key: 'PENDING', label: 'Pending' },
                   { key: 'APPROVED', label: 'Confirmed' },
+                  { key: 'CHECKED_OUT', label: 'Completed' },
                   { key: 'REJECTED', label: 'Cancelled' },
                 ].map((tab) => (
                   <button
@@ -606,9 +617,14 @@ export default function MyBookingsPage() {
                         <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400 block">
                           Total Reservation Amount
                         </span>
-                        <span className="font-serif text-3xl font-bold text-[#063B32] block mt-1">
-                          ${Number(b.total_price || 0).toLocaleString()}
+                        <span className="font-serif text-2xl sm:text-3xl font-bold text-[#063B32] block mt-1">
+                          {formatCurrency(b.total_price || 0, b.residency || 'Non-Resident', { usdDecimals: 2 })}
                         </span>
+                        {b.residency === 'Resident' && (
+                          <span className="text-[10px] text-gray-400 block mt-0.5">
+                            {formatUsdEquivalent(b.total_price || 0)}
+                          </span>
+                        )}
                         <span className="text-[10px] text-emerald-700 font-medium flex items-center gap-1 mt-1">
                           <ShieldCheck className="w-3 h-3 text-[#C9A24B]" /> Best Rate Guaranteed
                         </span>
@@ -769,7 +785,7 @@ export default function MyBookingsPage() {
                       <div className="px-5 sm:px-6 py-3.5 bg-[#FAF8F5] border-t border-[#C9A24B]/20 flex items-center justify-between gap-3">
                         <span className="text-xs font-bold text-[#063B32]">
                           {Number(fr.estimated_price) > 0
-                            ? `Est. $${Number(fr.estimated_price).toFixed(0)} (Pay at Venue)`
+                            ? `Est. ${formatCurrency(fr.estimated_price, getStoredResidency())} (Pay at Venue)`
                             : 'Custom Concierge Quote'}
                         </span>
                         {canCancelFacility && (
@@ -823,8 +839,8 @@ export default function MyBookingsPage() {
               {selectedBooking.guest_id_number && (
                 <div className="flex justify-between"><span className="text-gray-500">ID / Passport:</span> <span>{selectedBooking.guest_id_number}</span></div>
               )}
-              <div className="border-t border-gray-100 my-2 pt-2 flex justify-between"><span className="text-gray-500">Check-In:</span> <span className="font-semibold">{formatDateLabel(selectedBooking.check_in)}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">Check-Out:</span> <span className="font-semibold">{formatDateLabel(selectedBooking.check_out)}</span></div>
+              <div className="border-t border-gray-100 my-2 pt-2 flex justify-between"><span className="text-gray-500">Check-In:</span> <span className="font-semibold">{formatDateLabel(selectedBooking.check_in)} (from 2:00 PM)</span></div>
+              <div className="flex justify-between"><span className="text-gray-500">Check-Out:</span> <span className="font-semibold">{formatDateLabel(selectedBooking.check_out)} (until 12:00 PM)</span></div>
               <div className="flex justify-between"><span className="text-gray-500">Rooms &amp; Guests:</span> <span>{selectedBooking.rooms_count || 1} Room(s) · {selectedBooking.guests || 2} Guest(s)</span></div>
               <div className="flex justify-between"><span className="text-gray-500">Payment Method:</span> <span>{selectedBooking.payment_method === 'ONLINE' ? 'Online Payment' : 'Pay at Hotel'}</span></div>
               {selectedBooking.special_requests && (
@@ -835,17 +851,36 @@ export default function MyBookingsPage() {
               )}
               <div className="border-t border-gray-200 pt-3 flex justify-between items-baseline">
                 <span className="font-bold text-[#061C2B]">Total Amount:</span>
-                <span className="font-serif text-2xl font-bold text-[#C9A24B]">${Number(selectedBooking.total_price || 0).toLocaleString()}</span>
+                <div className="text-right">
+                  <span className="font-serif text-2xl font-bold text-[#C9A24B] block">
+                    {formatCurrency(selectedBooking.total_price || 0, selectedBooking.residency || 'Non-Resident', { usdDecimals: 2 })}
+                  </span>
+                  {selectedBooking.residency === 'Resident' && (
+                    <span className="text-[10px] text-gray-400">
+                      {formatUsdEquivalent(selectedBooking.total_price || 0)}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setSelectedBooking(null)}
-              className="w-full mt-5 bg-[#C9A24B] text-[#061C2B] py-3 rounded-xl text-xs font-bold uppercase tracking-wider cursor-pointer"
-            >
-              Close Receipt
-            </button>
+            <div className="mt-5 flex flex-col sm:flex-row gap-3">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex-1 bg-white border border-[#C9A24B]/60 text-[#063B32] hover:bg-[#FAF8F5] py-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <Printer className="w-4 h-4 text-[#C9A24B]" />
+                <span>Print Receipt</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedBooking(null)}
+                className="flex-1 bg-gradient-to-r from-[#C9A24B] to-[#b49147] text-[#061C2B] py-3 rounded-xl text-xs font-bold cursor-pointer hover:opacity-95 transition"
+              >
+                Close Receipt
+              </button>
+            </div>
           </div>
         </div>
       )}

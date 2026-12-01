@@ -3,15 +3,22 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { OFFERS_DATA } from '../constants/hotelData';
 import { fetchLiveOffers } from '../services/publicHotelService';
+import { formatCurrency, getStoredResidency } from '../utils/currency';
 
 export default function Offers() {
     const navigate = useNavigate();
     const [offersList, setOffersList] = useState(OFFERS_DATA);
+    const [residency, setResidency] = useState(getStoredResidency);
 
     useEffect(() => {
         fetchLiveOffers().then((offers) => {
             if (offers?.length) setOffersList(offers);
         });
+        const handleResidencySync = (e) => {
+            setResidency(e?.detail || getStoredResidency());
+        };
+        window.addEventListener('residencyChange', handleResidencySync);
+        return () => window.removeEventListener('residencyChange', handleResidencySync);
     }, []);
 
     // Automatically slice the array to display only the first 3 offers on the home page
@@ -53,9 +60,13 @@ export default function Offers() {
                         const displayImage = (offer.images && offer.images[0]) || offer.image_url || offer.image || '';
                         const displayTag = offer.category || offer.tag || '';
                         const displayDesc = offer.description || offer.desc || '';
-                        const displayPrice =
-                            offer.discountedPrice ||
-                            (offer.discounted_price ? `$${Number(offer.discounted_price).toFixed(0)}` : offer.price || '');
+                        const rawUsdPrice = Number(
+                            offer.discounted_price ||
+                            String(offer.discountedPrice || offer.price || '').replace(/[^0-9.]/g, '')
+                        ) || 0;
+                        const displayPrice = rawUsdPrice > 0
+                            ? formatCurrency(rawUsdPrice, residency)
+                            : (offer.discountedPrice || offer.price || '');
 
                         return (
                             <article

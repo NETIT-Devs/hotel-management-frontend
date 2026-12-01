@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Star } from 'lucide-react';
-import experienceBg from '../assets/experience-bg.webp';
+import experienceBg from '../assets/experiencebg.webp';
 
 export default function Experience() {
     return (

@@ -4,6 +4,11 @@ import { OFFERS_DATA as staticOffers } from '../constants/hotelData';
 import { fetchLiveOffers } from '../services/publicHotelService';
 import { applyPageSEO } from '../utils/seo';
 import { parsePriceValue } from '../utils/offerPricing';
+import {
+    formatCurrency,
+    getStoredResidency,
+    setStoredResidency
+} from '../utils/currency';
 import BookingBar from '../components/BookingBar';
 import {
     ArrowRight,
@@ -15,6 +20,8 @@ import {
     Users,
     Sun,
     Flower2,
+    Globe,
+    MapPin,
 } from 'lucide-react';
 import RoomsBanner from '../components/RoomsBanner';
 
@@ -30,13 +37,24 @@ function OffersPage() {
     const navigate = useNavigate();
     const [selectedTab, setSelectedTab] = useState('All Offers');
     const [offers, setOffers] = useState(staticOffers);
+    const [residency, setResidency] = useState(getStoredResidency);
 
     // Fetch live promotional offers from backend API (with graceful fallback to static offers)
     useEffect(() => {
         fetchLiveOffers().then((mapped) => {
             if (mapped?.length) setOffers(mapped);
         });
+        const handleResidencySync = (e) => {
+            setResidency(e?.detail || getStoredResidency());
+        };
+        window.addEventListener('residencyChange', handleResidencySync);
+        return () => window.removeEventListener('residencyChange', handleResidencySync);
     }, []);
+
+    const handleResidencyToggle = (nextResidency) => {
+        setResidency(nextResidency);
+        setStoredResidency(nextResidency);
+    };
 
     // Apply page-level SEO metadata and Schema.org Offer catalog JSON-LD
     useEffect(() => {
@@ -159,7 +177,7 @@ function OffersPage() {
             </section>
 
             {/* ================= COMPACT LUXURY FILTER TABS (MATCHING FACILITIES STYLE) ================= */}
-            <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-10 text-center" aria-label="Offer Categories">
+            <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-8 text-center" aria-label="Offer Categories">
                 <div className="bg-[#FAF8F5] border border-[#C9A24B]/40 p-2 sm:p-2.5 rounded-2xl md:rounded-full shadow-md inline-flex flex-wrap justify-center items-center gap-1.5 sm:gap-2">
                     {filterTabs.map((tab) => {
                         const IconComponent = getCategoryIcon(tab);
@@ -171,8 +189,8 @@ function OffersPage() {
                                 type="button"
                                 onClick={() => setSelectedTab(tab)}
                                 className={`px-3.5 sm:px-5 py-2 rounded-full text-xs font-semibold tracking-wider transition-all duration-300 cursor-pointer flex items-center justify-center gap-1.5 sm:gap-2 ${isSelected
-                                        ? 'bg-[#C9A24B] text-[#061C2B] shadow-md font-bold'
-                                        : 'text-[#063B32] hover:bg-[#C9A24B]/15 bg-transparent'
+                                    ? 'bg-[#C9A24B] text-[#061C2B] shadow-md font-bold'
+                                    : 'text-[#063B32] hover:bg-[#C9A24B]/15 bg-transparent'
                                     }`}
                                 aria-pressed={isSelected}
                             >
@@ -191,9 +209,65 @@ function OffersPage() {
             {/* ================= OFFER CARDS SECTION ================= */}
             <section
                 id="available-offers"
-                className="mx-auto max-w-7xl px-5 py-6 md:px-8 md:py-12"
+                className="mx-auto max-w-7xl px-5 pt-2 pb-12 md:px-8 md:pb-16"
                 aria-label="Available Special Offers"
             >
+                {/* Unified Residency Rate Toolbar */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-6 mb-8 border-b border-[#C9A24B]/25">
+                    <div className="text-left">
+                        <div className="flex items-center gap-2.5">
+                            <span className="font-serif text-lg sm:text-xl font-semibold text-[#063B32]">
+                                {selectedTab === 'All Offers' ? 'Curated Packages' : selectedTab}
+                            </span>
+                        </div>
+                        <p className="text-xs text-gray-500 font-light mt-0.5">
+                            {residency === 'Resident'
+                                ? 'Showing Sri Lankan Resident rates in LKR (Rs)'
+                                : 'Showing International Non-Resident rates in USD ($)'}
+                        </p>
+                    </div>
+
+                    {/* Residency / Currency Switcher */}
+                    <div className="flex items-center gap-3 self-start sm:self-auto">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#063B32]/65 hidden md:inline">
+                            Guest Residency
+                        </span>
+                        <div
+                            className="inline-flex items-center rounded-full border border-[#C9A24B]/40 bg-[#FAF8F5] p-1 shadow-sm"
+                            role="group"
+                            aria-label="Currency and Residency Selection"
+                        >
+                            <button
+                                type="button"
+                                onClick={() => handleResidencyToggle('Non-Resident')}
+                                aria-pressed={residency === 'Non-Resident'}
+                                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer inline-flex items-center gap-1.5 ${
+                                    residency === 'Non-Resident'
+                                        ? 'bg-[#063B32] text-[#C9A24B] shadow-sm font-bold'
+                                        : 'text-[#063B32]/75 hover:text-[#063B32] hover:bg-[#C9A24B]/10'
+                                }`}
+                            >
+                                <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span>Non-Resident</span>
+                                <span className="text-[10px] opacity-80">(USD)</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleResidencyToggle('Resident')}
+                                aria-pressed={residency === 'Resident'}
+                                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer inline-flex items-center gap-1.5 ${
+                                    residency === 'Resident'
+                                        ? 'bg-[#063B32] text-[#C9A24B] shadow-sm font-bold'
+                                        : 'text-[#063B32]/75 hover:text-[#063B32] hover:bg-[#C9A24B]/10'
+                                }`}
+                            >
+                                <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span>SL Resident</span>
+                                <span className="text-[10px] opacity-80">(LKR)</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
                 <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
                     {filteredOffers.map((offer) => {
                         const displayImage = offer.images?.[0] || offer.image;
@@ -246,23 +320,30 @@ function OffersPage() {
                                     </p>
 
                                     {/* Perfectly Spaced & Balanced Luxury Pricing Structure */}
-                                    <div className="mb-6 bg-[#FAF8F5] p-4 rounded-2xl border border-[#C9A24B]/30 shadow-inner mt-auto">
-                                        <div className="flex items-center justify-between mb-2">
-                                            <span className="text-xs text-gray-400 font-light line-through">
-                                                {offer.originalPrice} / night
-                                            </span>
-                                            <span className="rounded-lg bg-[#C9A24B]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#C9A24B] border border-[#C9A24B]/30">
-                                                {offer.saveAmount}
-                                            </span>
-                                        </div>
-                                        <div className="flex items-baseline gap-1.5 pt-1 border-t border-gray-200/60">
-                                            <span className="text-xs text-gray-600 font-medium">From</span>
-                                            <span className="font-serif text-2xl font-bold text-[#063B32]">
-                                                {offer.discountedPrice}
-                                            </span>
-                                            <span className="text-xs text-gray-600 font-medium">/ night</span>
-                                        </div>
-                                    </div>
+                                    {(() => {
+                                        const origUsd = parsePriceValue(offer.originalPrice);
+                                        const discUsd = parsePriceValue(offer.discountedPrice);
+                                        const savingsUsd = origUsd > discUsd ? origUsd - discUsd : 0;
+                                        return (
+                                            <div className="mb-6 bg-[#FAF8F5] p-4 rounded-2xl border border-[#C9A24B]/30 shadow-inner mt-auto">
+                                                <div className="flex items-center justify-between gap-2 mb-2">
+                                                    <span className="text-xs text-gray-400 font-light line-through">
+                                                        {origUsd > 0 ? `${formatCurrency(origUsd, residency)} / night` : `${offer.originalPrice} / night`}
+                                                    </span>
+                                                    <span className="rounded-lg bg-[#C9A24B]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#C9A24B] border border-[#C9A24B]/30">
+                                                        {savingsUsd > 0 ? `Save ${formatCurrency(savingsUsd, residency)}/night` : offer.saveAmount}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-baseline gap-1.5 pt-1 border-t border-gray-200/60 flex-wrap">
+                                                    <span className="text-xs text-gray-600 font-medium">From</span>
+                                                    <span className="font-serif text-2xl font-bold text-[#063B32]">
+                                                        {discUsd > 0 ? formatCurrency(discUsd, residency) : offer.discountedPrice}
+                                                    </span>
+                                                    <span className="text-xs text-gray-600 font-medium">/ night</span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
 
                                     {/* Action Buttons: Read More & Book Now in a single row */}
                                     <div className="pt-2 flex items-center justify-between gap-4">
@@ -284,7 +365,8 @@ function OffersPage() {
                                                 navigate(`/availability?offerId=${offer.id}`, {
                                                     state: {
                                                         selectedOffer: offer,
-                                                        selectedRoomId: offer.room_id || null
+                                                        selectedRoomId: offer.room_id || null,
+                                                        residency
                                                     }
                                                 });
                                                 window.scrollTo({ top: 0, behavior: 'smooth' });

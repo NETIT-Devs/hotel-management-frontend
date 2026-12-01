@@ -26,6 +26,13 @@ import {
 } from 'lucide-react';
 import { ROOMS_DATA } from '../constants/hotelData';
 import { fetchLiveRooms } from '../services/publicHotelService';
+import { applyPageSEO } from '../utils/seo';
+import {
+  formatCurrency,
+  getEffectiveRoomNightlyRate,
+  getStoredResidency,
+  setStoredResidency
+} from '../utils/currency';
 import BookingBar from '../components/BookingBar';
 
 const RoomDetailsPage = () => {
@@ -35,6 +42,7 @@ const RoomDetailsPage = () => {
   const [activeTab, setActiveTab] = useState('overview');
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [similarScroll, setSimilarScroll] = useState({ left: false, right: false });
+  const [residency, setResidency] = useState(getStoredResidency);
 
   // useRef for Similar Rooms horizontal scroll container to ensure 100% working navigation arrows
   const similarRoomsRef = useRef(null);
@@ -43,12 +51,37 @@ const RoomDetailsPage = () => {
     fetchLiveRooms().then((liveRooms) => {
       if (liveRooms?.length) setRoomsList(liveRooms);
     });
+    const handleResidencySync = (e) => {
+      setResidency(e?.detail || getStoredResidency());
+    };
+    window.addEventListener('residencyChange', handleResidencySync);
+    return () => window.removeEventListener('residencyChange', handleResidencySync);
   }, []);
+
+  const handleResidencyToggle = (nextResidency) => {
+    setResidency(nextResidency);
+    setStoredResidency(nextResidency);
+  };
 
   // Scroll to top automatically whenever the room ID changes or page loads
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [id]);
+
+  // Apply dynamic SEO metadata for the active room
+  useEffect(() => {
+    const activeRoom = roomsList.find((r) => Number(r.id) === Number(id)) || roomsList[0];
+    if (activeRoom) {
+      applyPageSEO({
+        title: `${activeRoom.title || activeRoom.room_name} — Luxury Suite`,
+        description:
+          activeRoom.description ||
+          activeRoom.roomOverview ||
+          'Discover luxury oceanfront rooms and private pool villas at Serenity Bay Hotel & Resort.',
+        path: `/rooms/${id}`
+      });
+    }
+  }, [id, roomsList]);
 
   // Scroll handler function for Similar Rooms arrows
   const scrollSimilarRooms = (direction) => {
@@ -312,20 +345,51 @@ const RoomDetailsPage = () => {
 
             </div>
 
-            {/* Price & Book Now CTA with Smooth Scroll to Top for Checkout */}
-            <div className="pt-5 border-t border-[#E8E2D5] flex items-center justify-between gap-6">
-              <div className="flex flex-col">
-                <span className="text-[10px] text-gray-400 uppercase tracking-widest font-medium">Starting from</span>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-2xl sm:text-3xl font-serif font-bold text-[#061C2B]">{room.price}</span>
-                  <span className="text-xs text-gray-500 font-light">/ night</span>
+            {/* Residency Selector, Price & Book Now CTA */}
+            <div className="pt-5 border-t border-[#E8E2D5] space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#063B32]/70">
+                  Guest Residency
+                </span>
+                <div className="inline-flex items-center rounded-full border border-[#C9A24B]/40 bg-[#FAF8F5] p-0.5 shadow-xs" role="group" aria-label="Currency and Residency Selection">
+                  <button
+                    type="button"
+                    onClick={() => handleResidencyToggle('Non-Resident')}
+                    aria-pressed={residency === 'Non-Resident'}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                      residency === 'Non-Resident' ? 'bg-[#063B32] text-[#C9A24B]' : 'text-[#063B32]/70 hover:text-[#063B32]'
+                    }`}
+                  >
+                    Non-Resident (USD)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleResidencyToggle('Resident')}
+                    aria-pressed={residency === 'Resident'}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                      residency === 'Resident' ? 'bg-[#063B32] text-[#C9A24B]' : 'text-[#063B32]/70 hover:text-[#063B32]'
+                    }`}
+                  >
+                    SL Resident (LKR)
+                  </button>
                 </div>
               </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[10px] text-gray-400 uppercase tracking-widest font-medium">Starting from</span>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-2xl sm:text-3xl font-serif font-bold text-[#061C2B]">
+                      {formatCurrency(getEffectiveRoomNightlyRate(room, residency), residency)}
+                    </span>
+                    <span className="text-xs text-gray-500 font-light">/ night</span>
+                  </div>
+                </div>
 
               <button
                 type="button"
                 onClick={() => {
-                  navigate('/availability', { state: { selectedRoomId: room.id, selectedRoom: room } });
+                  navigate('/availability', { state: { selectedRoomId: room.id, selectedRoom: room, residency } });
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 className="bg-gradient-to-r from-[#C9A24B] to-[#B38E38] hover:from-[#B38E38] hover:to-[#9E7C2B] text-black py-3.5 px-8 rounded-xl font-medium text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-all shadow-md hover:shadow-lg active:scale-95 tracking-wide cursor-pointer"
@@ -333,6 +397,7 @@ const RoomDetailsPage = () => {
                 <span>Book Now</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+              </div>
             </div>
 
           </div>
@@ -567,7 +632,7 @@ const RoomDetailsPage = () => {
                     <div className="flex items-center justify-between border-t border-white/10 pt-3">
                       <div>
                         <span className="text-base font-semibold text-[#C9A24B]">
-                          {simRoom.price}
+                          {formatCurrency(getEffectiveRoomNightlyRate(simRoom, residency), residency)}
                         </span>
                         <span className="text-[10px] text-gray-300 font-light"> / night</span>
                       </div>
